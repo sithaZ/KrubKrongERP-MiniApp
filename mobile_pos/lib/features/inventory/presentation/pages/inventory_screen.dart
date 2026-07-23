@@ -1,93 +1,203 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'package:go_router/go_router.dart';
+
 import '../../../../core/core.dart';
+import '../../../../app/router/route_paths.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../pos/domain/entities/pos_entities.dart';
 import '../../../pos/presentation/providers/pos_provider.dart';
 import '../../../pos/presentation/widgets/product_image.dart';
 
-class InventoryScreen extends ConsumerWidget {
+class InventoryScreen extends ConsumerStatefulWidget {
   const InventoryScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<InventoryScreen> createState() => _InventoryScreenState();
+}
+
+class _InventoryScreenState extends ConsumerState<InventoryScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(() {
+      // Rebuild when active tab changes to update FAB or app bar actions
+      if (mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final productsAsync = ref.watch(inventoryProductsProvider);
     final lowStockAsync = ref.watch(lowStockProductsProvider);
     final user = ref.watch(currentUserProvider);
     final canManage = user?.isManager == true || user?.isOwnerOrAdmin == true;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(context.tr('Inventory Tracking')),
-      ),
-      floatingActionButton: canManage
-          ? FloatingActionButton.extended(
-              onPressed: () => _showAddProductSheet(context, ref),
-              icon: const Icon(Icons.add_rounded),
-              label: Text(context.tr('Add Product')),
-            )
-          : null,
-      body: RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(inventoryProductsProvider);
-          ref.invalidate(lowStockProductsProvider);
-        },
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(context.tr('Inventory Tracking')),
+          bottom: TabBar(
+            controller: _tabController,
+            indicatorColor: AppTheme.primary,
+            labelColor: isDark ? AppTheme.primaryLight : AppTheme.primary,
+            unselectedLabelColor: isDark ? Colors.white54 : Colors.black54,
+            tabs: [
+              Tab(
+                icon: const Icon(Icons.storefront_rounded),
+                text: context.tr('Front of House'),
+              ),
+              Tab(
+                icon: const Icon(Icons.restaurant_rounded),
+                text: context.tr('Kitchen Raw'),
+              ),
+            ],
+          ),
+        ),
+        floatingActionButton: canManage && _tabController.index == 0
+            ? FloatingActionButton.extended(
+                onPressed: () => _showAddProductSheet(context, ref),
+                icon: const Icon(Icons.add_rounded),
+                label: Text(context.tr('Add Product')),
+              )
+            : null,
+        body: TabBarView(
+          controller: _tabController,
           children: [
-            lowStockAsync.when(
-              data: (lowStockItems) => _InventoryHeader(
-                totalProductsFuture: productsAsync,
-                lowStockCount: lowStockItems.length,
-              ),
-              loading: () => _InventoryHeader(
-                totalProductsFuture: productsAsync,
-                lowStockCount: 0,
-              ),
-              error: (_, __) => _InventoryHeader(
-                totalProductsFuture: productsAsync,
-                lowStockCount: 0,
-              ),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              context.tr('Products'),
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 12),
-            productsAsync.when(
-              data: (products) {
-                if (products.isEmpty) {
-                  return _EmptyInventoryState(
-                    canManage: canManage,
-                    onAdd: canManage
-                        ? () => _showAddProductSheet(context, ref)
-                        : null,
-                  );
-                }
-
-                return Column(
-                  children: products
-                      .map(
-                        (product) => _InventoryProductTile(
-                          product: product,
-                          canManage: canManage,
-                        ),
-                      )
-                      .toList(),
-                );
+            // FOH Tab
+            RefreshIndicator(
+              onRefresh: () async {
+                ref.invalidate(inventoryProductsProvider);
+                ref.invalidate(lowStockProductsProvider);
               },
-              loading: () => const Padding(
-                padding: EdgeInsets.symmetric(vertical: 32),
-                child: Center(child: CircularProgressIndicator()),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  lowStockAsync.when(
+                    data: (lowStockItems) => _InventoryHeader(
+                      totalProductsFuture: productsAsync,
+                      lowStockCount: lowStockItems.length,
+                    ),
+                    loading: () => _InventoryHeader(
+                      totalProductsFuture: productsAsync,
+                      lowStockCount: 0,
+                    ),
+                    error: (_, __) => _InventoryHeader(
+                      totalProductsFuture: productsAsync,
+                      lowStockCount: 0,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    context.tr('FOH Products Catalog'),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                  ),
+                  const SizedBox(height: 12),
+                  productsAsync.when(
+                    data: (products) {
+                      if (products.isEmpty) {
+                        return _EmptyInventoryState(
+                          canManage: canManage,
+                          onAdd: canManage
+                              ? () => _showAddProductSheet(context, ref)
+                              : null,
+                        );
+                      }
+
+                      return Column(
+                        children: products
+                            .map(
+                              (product) => _InventoryProductTile(
+                                product: product,
+                                canManage: canManage,
+                              ),
+                            )
+                            .toList(),
+                      );
+                    },
+                    loading: () => const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 32),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                    error: (error, _) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Text('Failed to load inventory.\n$error'),
+                    ),
+                  ),
+                ],
               ),
-              error: (error, _) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: Text('Failed to load inventory.\n$error'),
+            ),
+
+            // Kitchen Tab â€“ launcher card
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [AppTheme.info, Color(0xFF0C6B9C)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Kitchen Raw Inventory',
+                          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Track daily opening stock, purchases, usage, and waste for all raw ingredients across your kitchen.',
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                color: Colors.white.withOpacity(0.85),
+                              ),
+                        ),
+                        const SizedBox(height: 20),
+                        FilledButton.icon(
+                          onPressed: () => context.push(AppRoutePaths.kitchenInventory),
+                          icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                          label: const Text('Open Kitchen Log Sheet'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: AppTheme.info,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20, vertical: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -105,6 +215,7 @@ class InventoryScreen extends ConsumerWidget {
     );
   }
 }
+
 
 class _InventoryHeader extends StatelessWidget {
   const _InventoryHeader({
@@ -136,7 +247,7 @@ class _InventoryHeader extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Inventory Overview',
+            'Front of House Overview',
             style: Theme.of(context).textTheme.titleLarge?.copyWith(
                   color: Colors.white,
                   fontWeight: FontWeight.w800,
@@ -144,7 +255,7 @@ class _InventoryHeader extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Manage stock, pricing, and the products your staff sell in POS.',
+            'Manage stock, pricing, and the finished products sold directly in POS.',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: Colors.white.withOpacity(0.86),
                 ),
@@ -314,20 +425,20 @@ class _InventoryProductTile extends ConsumerWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    // Category Badge
+                    _StatusBadge(
+                      text: product.categoryName ?? 'General',
+                      color: AppTheme.info,
+                      background: AppTheme.infoSurface,
+                    ),
+                    // Price Badge
                     _StatusBadge(
                       text: '\$${product.price.toStringAsFixed(2)}',
                       color: AppTheme.primary,
                       background: AppTheme.primaryContainer,
                     ),
-                    _StatusBadge(
-                      text: 'Stock ${product.stockQuantity}',
-                      color: product.isLowStock
-                          ? AppTheme.warning
-                          : AppTheme.success,
-                      background: product.isLowStock
-                          ? AppTheme.warningSurface
-                          : AppTheme.successSurface,
-                    ),
+                    // Stock Status Badge
+                    _buildStockStatusBadge(context, product),
                   ],
                 ),
               ],
@@ -336,6 +447,28 @@ class _InventoryProductTile extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  Widget _buildStockStatusBadge(BuildContext context, Product product) {
+    if (product.stockQuantity <= 0) {
+      return const _StatusBadge(
+        text: 'Out of Stock',
+        color: AppTheme.error,
+        background: AppTheme.errorSurface,
+      );
+    } else if (product.isLowStock) {
+      return _StatusBadge(
+        text: 'Low Stock (${product.stockQuantity})',
+        color: AppTheme.warning,
+        background: AppTheme.warningSurface,
+      );
+    } else {
+      return _StatusBadge(
+        text: 'In Stock (${product.stockQuantity})',
+        color: AppTheme.success,
+        background: AppTheme.successSurface,
+      );
+    }
   }
 
   Widget _imagePlaceholder() {
@@ -756,3 +889,4 @@ class _ImagePickerField extends StatelessWidget {
     );
   }
 }
+

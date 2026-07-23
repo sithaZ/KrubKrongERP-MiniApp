@@ -13,6 +13,7 @@ import '../../features/staff/presentation/pages/staff_screen.dart';
 import '../../features/attendance/presentation/pages/attendance_screen.dart';
 import '../../features/attendance/presentation/pages/attendance_detail_screen.dart';
 import '../../features/inventory/presentation/pages/inventory_screen.dart';
+import '../../features/inventory/presentation/pages/kitchen_inventory_screen.dart';
 import '../../features/inventory/presentation/pages/products_screen.dart';
 import '../../features/order/presentation/pages/order_screen.dart';
 import '../../features/settings/presentation/pages/settings_screen.dart';
@@ -66,6 +67,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           location.startsWith(AppRoutePaths.leaveManagement) ||
           location.startsWith(AppRoutePaths.notifications) ||
           location.startsWith(AppRoutePaths.inventory) ||
+          location.startsWith(AppRoutePaths.kitchenInventory) ||
           location.startsWith(AppRoutePaths.orders);
           
       final isEmployeeRoute =
@@ -185,6 +187,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutePaths.inventory,
         builder: (context, state) => const InventoryScreen(),
+      ),
+      GoRoute(
+        path: AppRoutePaths.kitchenInventory,
+        builder: (context, state) => const KitchenInventoryScreen(),
       ),
       GoRoute(
         path: AppRoutePaths.orders,

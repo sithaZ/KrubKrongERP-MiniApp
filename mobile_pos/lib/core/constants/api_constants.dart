@@ -16,4 +16,9 @@ abstract class ApiConstants {
   // Order / POS Endpoints
   static const String ordersEndpoint = '/orders';
   static const String orderPerformanceEndpoint = '/orders/performance/summary';
+
+  // Kitchen Inventory Endpoints
+  static const String kitchenProductsEndpoint = '/kitchen/products';
+  static const String kitchenDailyEndpoint = '/kitchen/daily';
+  static const String kitchenStockInEndpoint = '/kitchen/stock-in';
 }
