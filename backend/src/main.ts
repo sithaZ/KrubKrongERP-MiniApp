@@ -3,6 +3,8 @@ import { AppModule } from './app.module';
 import { ConfigService } from '@nestjs/config';
 import { ValidationPipe } from '@nestjs/common/pipes/validation.pipe';
 import * as express from 'express';
+import * as path from 'path';
+import * as fs from 'fs';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule); 
@@ -29,6 +31,26 @@ async function bootstrap() {
     credentials: true,
     allowedHeaders: 'Content-Type, Accept, Authorization',
   });
+
+  // Serve Flutter web build as static files
+  const webBuildPath = path.join(__dirname, '..', '..', 'mobile_pos', 'build', 'web');
+  if (fs.existsSync(webBuildPath)) {
+    app.use(express.static(webBuildPath));
+
+    // Fallback: serve index.html for any non-API route (SPA routing)
+    app.use((req, res, next) => {
+      if (!req.path.startsWith('/api')) {
+        const indexPath = path.join(webBuildPath, 'index.html');
+        if (fs.existsSync(indexPath)) {
+          return res.sendFile(indexPath);
+        }
+      }
+      next();
+    });
+    console.log(`Serving Flutter web from: ${webBuildPath}`);
+  } else {
+    console.log(`Flutter web build not found at: ${webBuildPath} (skipping static file serving)`);
+  }
   
   await app.listen(port, '0.0.0.0');
   console.log(`Application is running on port: ${port}`);
