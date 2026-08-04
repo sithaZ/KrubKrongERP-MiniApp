@@ -81,7 +81,16 @@ class NotificationsNotifier extends StateNotifier<List<AppNotification>> {
       final raw = prefs.getString(_storageKey);
       if (raw != null) {
         final List<dynamic> decoded = jsonDecode(raw);
-        state = decoded.map((item) => AppNotification.fromJson(item)).toList();
+        final cutoffDate = DateTime.now().subtract(const Duration(days: 30));
+
+        // Automatically prune notifications older than 30 days
+        final activeNotifications = decoded
+            .map((item) => AppNotification.fromJson(item))
+            .where((n) => n.createdAt.isAfter(cutoffDate))
+            .toList();
+
+        state = activeNotifications;
+        await _saveNotifications();
       }
     } catch (_) {}
   }
@@ -112,7 +121,12 @@ class NotificationsNotifier extends StateNotifier<List<AppNotification>> {
       isRead: false,
     );
 
-    state = [newNotification, ...state];
+    final cutoffDate = DateTime.now().subtract(const Duration(days: 30));
+    final updatedList = [newNotification, ...state]
+        .where((n) => n.createdAt.isAfter(cutoffDate))
+        .toList();
+
+    state = updatedList;
     await _saveNotifications();
   }
 

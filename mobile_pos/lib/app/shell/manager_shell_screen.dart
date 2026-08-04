@@ -9,6 +9,8 @@ import '../../features/more/presentation/pages/more_hub_screen.dart';
 import '../../features/attendance/presentation/widgets/global_scanner_wrapper.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 
+import '../../features/notifications/presentation/widgets/top_notification_banner.dart';
+
 class ManagerShellScreen extends ConsumerStatefulWidget {
   const ManagerShellScreen({super.key});
 
@@ -35,9 +37,16 @@ class _ManagerShellScreenState extends ConsumerState<ManagerShellScreen> {
     final isOwnerOrAdmin = user?.isOwnerOrAdmin ?? false;
 
     final scaffoldContent = Scaffold(
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: pages,
+      body: Column(
+        children: [
+          const TopNotificationBanner(),
+          Expanded(
+            child: IndexedStack(
+              index: _selectedIndex,
+              children: pages,
+            ),
+          ),
+        ],
       ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(

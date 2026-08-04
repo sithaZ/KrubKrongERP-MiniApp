@@ -8,6 +8,8 @@ import '../../features/more/presentation/pages/more_hub_screen.dart';
 import '../../features/attendance/presentation/widgets/global_scanner_wrapper.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 
+import '../../features/notifications/presentation/widgets/top_notification_banner.dart';
+
 class EmployeeShellScreen extends ConsumerStatefulWidget {
   const EmployeeShellScreen({super.key});
 
@@ -33,9 +35,16 @@ class _EmployeeShellScreenState extends ConsumerState<EmployeeShellScreen> {
     final isOwnerOrAdmin = user?.isOwnerOrAdmin ?? false;
 
     final scaffoldContent = Scaffold(
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: pages,
+      body: Column(
+        children: [
+          const TopNotificationBanner(),
+          Expanded(
+            child: IndexedStack(
+              index: _selectedIndex,
+              children: pages,
+            ),
+          ),
+        ],
       ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(

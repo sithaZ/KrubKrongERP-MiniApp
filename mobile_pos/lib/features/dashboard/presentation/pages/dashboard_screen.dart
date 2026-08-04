@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:go_router/go_router.dart';
 import '../../../../core/core.dart';
+import '../../../../app/router/route_paths.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../staff/domain/entities/employee.dart';
+import '../../../staff/presentation/providers/staff_provider.dart';
 import '../../domain/entities/dashboard_summary.dart';
 import '../providers/dashboard_provider.dart';
 
@@ -109,7 +113,9 @@ class _ManagerDashboard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
       children: [
         _HeroSalesCard(today: summary.today),
-        const SizedBox(height: 28),
+        const SizedBox(height: 20),
+        _UpcomingDayOffWidget(isDark: isDark),
+        const SizedBox(height: 12),
         SectionHeader(title: context.tr('Daily Revenue')),
         const SizedBox(height: 14),
         _RevenueSection(
@@ -250,7 +256,9 @@ class _StaffDashboard extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 28),
+        const SizedBox(height: 20),
+        _UpcomingDayOffWidget(isDark: isDark),
+        const SizedBox(height: 12),
         SectionHeader(title: context.tr("Today's Shift Status")),
         const SizedBox(height: 12),
         Container(
@@ -1054,4 +1062,257 @@ class _ActivityVisual {
   final IconData icon;
   final Color background;
   final Color color;
+}
+
+class _UpcomingDayOffWidget extends ConsumerWidget {
+  const _UpcomingDayOffWidget({required this.isDark});
+
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final currentUser = ref.watch(currentUserProvider);
+    final employeesAsync = ref.watch(employeesProvider);
+
+    return employeesAsync.when(
+      data: (employees) {
+        if (employees.isEmpty) return const SizedBox.shrink();
+
+        final isStaff = currentUser?.rawRole.toUpperCase() == 'EMPLOYEE' ||
+            currentUser?.rawRole.toUpperCase() == 'STAFF';
+
+        final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
+        final todayDate = DateTime.parse(todayStr);
+
+        if (isStaff) {
+          final myEmp = employees.firstWhere(
+            (e) => e.userId == currentUser?.id || e.email.toLowerCase() == currentUser?.email.toLowerCase(),
+            orElse: () => employees.first,
+          );
+
+          final upcomingDates = myEmp.specificDatesOff
+              .where((d) => d.compareTo(todayStr) >= 0)
+              .toList()
+            ..sort();
+
+          if (upcomingDates.isEmpty) return const SizedBox.shrink();
+
+          final nextOffStr = upcomingDates.first;
+          final nextOffDate = DateTime.parse(nextOffStr);
+          final daysDiff = nextOffDate.difference(todayDate).inDays;
+
+          String headline;
+          String subText;
+          IconData icon;
+          Color color;
+
+          if (daysDiff == 0) {
+            headline = context.tr('Today is your Day Off!');
+            subText = context.tr('No attendance check-in required today. Enjoy your day off!');
+            icon = Icons.beach_access_rounded;
+            color = Colors.deepOrange;
+          } else if (daysDiff == 1) {
+            headline = context.tr('Tomorrow is your Day Off!');
+            subText = '${context.tr('Scheduled date:')} ${DateFormat('EEEE, MMM d').format(nextOffDate)}';
+            icon = Icons.event_available_rounded;
+            color = const Color(0xFF6366F1);
+          } else {
+            headline = '${context.tr('Day Off in')} $daysDiff ${context.tr('days')}';
+            subText = '${context.tr('Scheduled date:')} ${DateFormat('EEEE, MMM d').format(nextOffDate)}';
+            icon = Icons.calendar_month_rounded;
+            color = const Color(0xFF0EA5E9);
+          }
+
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [color.withOpacity(0.95), color.withOpacity(0.8)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: color.withOpacity(0.25),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.2),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, color: Colors.white, size: 24),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        headline,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subText,
+                        style: TextStyle(
+                          color: Colors.white.withOpacity(0.9),
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                ElevatedButton(
+                  onPressed: () => context.push(AppRoutePaths.dayOffSchedule),
+                  style: ElevatedButton.styleFrom(
+                    foregroundColor: color,
+                    backgroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: Text(
+                    context.tr('View'),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          );
+        } else {
+          // Manager / Owner View: List upcoming staff day offs in next 7 days
+          final upcomingStaffOff = <Map<String, dynamic>>[];
+          for (final emp in employees) {
+            for (final dateStr in emp.specificDatesOff) {
+              if (dateStr.compareTo(todayStr) >= 0) {
+                final dateObj = DateTime.parse(dateStr);
+                final diff = dateObj.difference(todayDate).inDays;
+                if (diff <= 7) {
+                  upcomingStaffOff.add({
+                    'employee': emp,
+                    'dateStr': dateStr,
+                    'dateObj': dateObj,
+                    'daysDiff': diff,
+                  });
+                }
+              }
+            }
+          }
+
+          if (upcomingStaffOff.isEmpty) return const SizedBox.shrink();
+
+          upcomingStaffOff.sort((a, b) => (a['daysDiff'] as int).compareTo(b['daysDiff'] as int));
+
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.event_busy_rounded, color: Color(0xFF6366F1), size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        context.tr('Upcoming Staff Day Offs'),
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                    ),
+                    InkWell(
+                      onTap: () => context.push(AppRoutePaths.dayOffSchedule),
+                      child: Text(
+                        context.tr('View All'),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF6366F1),
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                ...upcomingStaffOff.take(3).map((item) {
+                  final emp = item['employee'] as Employee;
+                  final diff = item['daysDiff'] as int;
+                  final dateObj = item['dateObj'] as DateTime;
+
+                  String timeTag;
+                  if (diff == 0) {
+                    timeTag = context.tr('Today');
+                  } else if (diff == 1) {
+                    timeTag = context.tr('Tomorrow');
+                  } else {
+                    timeTag = '${context.tr('In')} $diff ${context.tr('days')}';
+                  }
+
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 9,
+                          backgroundColor: const Color(0xFF6366F1),
+                          child: Text(
+                            emp.fullName.substring(0, 1).toUpperCase(),
+                            style: const TextStyle(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          emp.fullName,
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                        const Spacer(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: diff == 0
+                                ? Colors.deepOrange.withOpacity(0.15)
+                                : const Color(0xFF6366F1).withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '$timeTag (${DateFormat('MMM d').format(dateObj)})',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: diff == 0 ? Colors.deepOrange : const Color(0xFF6366F1),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          );
+        }
+      },
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+    );
+  }
 }
