@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/core.dart';
+import '../../../../core/localization/app_locale.dart';
+import '../../../../core/localization/app_locale_provider.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../auth/domain/entities/user.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../attendance/data/services/attendance_service.dart';
 import '../../../attendance/presentation/providers/attendance_provider.dart';
 
@@ -34,23 +39,42 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _loadSettings() async {
+    final authState = ref.read(authProvider);
+    final user = authState.user;
+    final isOwnerOrManager = (user?.isOwner ?? false) ||
+        (user?.isAdmin ?? false) ||
+        (user?.isStrictManager ?? false);
+
+    if (!isOwnerOrManager) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+      return;
+    }
+
     try {
       final service = ref.read(attendanceServiceProvider);
       final settings = await service.getShopSettings();
-      setState(() {
-        _shopNameController.text = settings['shopName'] ?? 'Default Shop';
-        final coords = settings['coordinates'] as Map<String, dynamic>? ?? {};
-        _latController.text = (coords['lat'] ?? 0).toString();
-        _lngController.text = (coords['lng'] ?? 0).toString();
-        _radiusController.text = (settings['radius'] ?? 50).toString();
-        _secretKeyController.text = settings['secretKey'] ?? '';
-        _allowManagerSelfAttendance = settings['allowManagerSelfAttendance'] ?? false;
-        _allowStaffSelfAttendance = settings['allowStaffSelfAttendance'] ?? false;
-      });
+      if (mounted) {
+        setState(() {
+          _shopNameController.text = settings['shopName'] ?? 'Default Shop';
+          final coords = settings['coordinates'] as Map<String, dynamic>? ?? {};
+          _latController.text = (coords['lat'] ?? 0).toString();
+          _lngController.text = (coords['lng'] ?? 0).toString();
+          _radiusController.text = (settings['radius'] ?? 50).toString();
+          _secretKeyController.text = settings['secretKey'] ?? '';
+          _allowManagerSelfAttendance =
+              settings['allowManagerSelfAttendance'] ?? false;
+          _allowStaffSelfAttendance =
+              settings['allowStaffSelfAttendance'] ?? false;
+        });
+      }
     } catch (e) {
       debugPrint('Error loading shop settings: $e');
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -91,7 +115,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         );
       }
     } finally {
-      setState(() => _isSaving = false);
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
     }
   }
 
@@ -110,16 +136,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final l10n = context.l10n;
+    final authState = ref.watch(authProvider);
+    final user = authState.user;
+    final isOwnerOrManager = (user?.isOwner ?? false) ||
+        (user?.isAdmin ?? false) ||
+        (user?.isStrictManager ?? false);
+    final currentLocale = ref.watch(appLocaleProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.shopSettings),
+        title: Text(isOwnerOrManager ? l10n.shopSettings : context.tr('Settings')),
         actions: [
-          if (!_isLoading)
+          if (isOwnerOrManager && !_isLoading)
             TextButton.icon(
               onPressed: _isSaving ? null : _saveSettings,
               icon: _isSaving
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white),
+                    )
                   : const Icon(Icons.save_rounded),
               label: Text(l10n.save),
             ),
@@ -134,111 +171,147 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // ── SHOP DETAILS SECTION ──
+                    // ── 1. ACCOUNT PROFILE CARD (ALL USERS) ──
+                    _buildAccountCard(user, theme, isDark),
+                    const SizedBox(height: 24),
+
+                    // ── 2. LANGUAGE PREFERENCES (ALL USERS) ──
                     _buildSectionHeader(
                       theme,
-                      icon: Icons.store_rounded,
-                      title: l10n.shopDetails,
-                      subtitle: l10n.shopDetailsSubtitle,
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _shopNameController,
-                      decoration: _inputDecoration(l10n.shopName, Icons.storefront_rounded),
-                      validator: (v) => (v?.isEmpty ?? true) ? l10n.requiredField : null,
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _latController,
-                            decoration: _inputDecoration(l10n.latitude, Icons.my_location_rounded),
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            validator: (v) => (v?.isEmpty ?? true) ? l10n.requiredField : null,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _lngController,
-                            decoration: _inputDecoration(l10n.longitude, Icons.my_location_rounded),
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            validator: (v) => (v?.isEmpty ?? true) ? l10n.requiredField : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _radiusController,
-                      decoration: _inputDecoration(l10n.attendanceRadius, Icons.radar_rounded),
-                      keyboardType: TextInputType.number,
-                      validator: (v) => (v?.isEmpty ?? true) ? l10n.requiredField : null,
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _secretKeyController,
-                      decoration: _inputDecoration(l10n.qrSecretKey, Icons.vpn_key_rounded),
-                      validator: (v) => (v?.isEmpty ?? true) ? l10n.requiredField : null,
-                    ),
-
-                    const SizedBox(height: 32),
-
-                    // ── SELF-ATTENDANCE SECTION ──
-                    _buildSectionHeader(
-                      theme,
-                      icon: Icons.fingerprint_rounded,
-                      title: l10n.selfAttendanceSettings,
-                      subtitle: l10n.selfAttendanceSubtitle,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildToggleCard(
-                      theme: theme,
-                      isDark: isDark,
-                      icon: Icons.admin_panel_settings_rounded,
-                      iconColor: Colors.deepPurple,
-                      title: l10n.managerSelfAttendance,
-                      subtitle: l10n.managerSelfAttendanceSubtitle,
-                      value: _allowManagerSelfAttendance,
-                      onChanged: (v) => setState(() => _allowManagerSelfAttendance = v),
+                      icon: Icons.language_rounded,
+                      title: context.tr('Language Preferences'),
+                      subtitle: context.tr('Choose your preferred application language'),
                     ),
                     const SizedBox(height: 12),
-                    _buildToggleCard(
-                      theme: theme,
-                      isDark: isDark,
-                      icon: Icons.person_rounded,
-                      iconColor: Colors.blue,
-                      title: l10n.staffSelfAttendance,
-                      subtitle: l10n.staffSelfAttendanceSubtitle,
-                      value: _allowStaffSelfAttendance,
-                      onChanged: (v) => setState(() => _allowStaffSelfAttendance = v),
-                    ),
+                    _buildLanguageCard(context, currentLocale, theme, isDark),
+                    const SizedBox(height: 28),
 
-                    const SizedBox(height: 24),
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.amber.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.amber.withOpacity(0.3)),
+                    // ── 3. SHOP & ATTENDANCE SETTINGS (MANAGERS / OWNERS ONLY) ──
+                    if (isOwnerOrManager) ...[
+                      _buildSectionHeader(
+                        theme,
+                        icon: Icons.store_rounded,
+                        title: l10n.shopDetails,
+                        subtitle: l10n.shopDetailsSubtitle,
                       ),
-                      child: Row(
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: _shopNameController,
+                        decoration: _inputDecoration(
+                            l10n.shopName, Icons.storefront_rounded),
+                        validator: (v) =>
+                            (v?.isEmpty ?? true) ? l10n.requiredField : null,
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
                         children: [
-                          Icon(Icons.info_outline_rounded, color: Colors.amber.shade700, size: 20),
+                          Expanded(
+                            child: TextFormField(
+                              controller: _latController,
+                              decoration: _inputDecoration(
+                                  l10n.latitude, Icons.my_location_rounded),
+                              keyboardType: const TextInputType.numberWithOptions(
+                                  decimal: true),
+                              validator: (v) => (v?.isEmpty ?? true)
+                                  ? l10n.requiredField
+                                  : null,
+                            ),
+                          ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: Text(
-                              l10n.selfAttendanceInfo,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: Colors.amber.shade800,
-                                fontWeight: FontWeight.w500,
-                              ),
+                            child: TextFormField(
+                              controller: _lngController,
+                              decoration: _inputDecoration(
+                                  l10n.longitude, Icons.my_location_rounded),
+                              keyboardType: const TextInputType.numberWithOptions(
+                                  decimal: true),
+                              validator: (v) => (v?.isEmpty ?? true)
+                                  ? l10n.requiredField
+                                  : null,
                             ),
                           ),
                         ],
                       ),
-                    ),
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: _radiusController,
+                        decoration: _inputDecoration(
+                            l10n.attendanceRadius, Icons.radar_rounded),
+                        keyboardType: TextInputType.number,
+                        validator: (v) =>
+                            (v?.isEmpty ?? true) ? l10n.requiredField : null,
+                      ),
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: _secretKeyController,
+                        decoration: _inputDecoration(
+                            l10n.qrSecretKey, Icons.vpn_key_rounded),
+                        validator: (v) =>
+                            (v?.isEmpty ?? true) ? l10n.requiredField : null,
+                      ),
+                      const SizedBox(height: 32),
+
+                      // ── SELF-ATTENDANCE SECTION ──
+                      _buildSectionHeader(
+                        theme,
+                        icon: Icons.fingerprint_rounded,
+                        title: l10n.selfAttendanceSettings,
+                        subtitle: l10n.selfAttendanceSubtitle,
+                      ),
+                      const SizedBox(height: 16),
+                      _buildToggleCard(
+                        theme: theme,
+                        isDark: isDark,
+                        icon: Icons.admin_panel_settings_rounded,
+                        iconColor: Colors.deepPurple,
+                        title: l10n.managerSelfAttendance,
+                        subtitle: l10n.managerSelfAttendanceSubtitle,
+                        value: _allowManagerSelfAttendance,
+                        onChanged: (v) =>
+                            setState(() => _allowManagerSelfAttendance = v),
+                      ),
+                      const SizedBox(height: 12),
+                      _buildToggleCard(
+                        theme: theme,
+                        isDark: isDark,
+                        icon: Icons.person_rounded,
+                        iconColor: Colors.blue,
+                        title: l10n.staffSelfAttendance,
+                        subtitle: l10n.staffSelfAttendanceSubtitle,
+                        value: _allowStaffSelfAttendance,
+                        onChanged: (v) =>
+                            setState(() => _allowStaffSelfAttendance = v),
+                      ),
+                      const SizedBox(height: 24),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withOpacity(0.08),
+                          borderRadius: BorderRadius.circular(12),
+                          border:
+                              Border.all(color: Colors.amber.withOpacity(0.3)),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.info_outline_rounded,
+                                color: Colors.amber.shade700, size: 20),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                l10n.selfAttendanceInfo,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: Colors.amber.shade800,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else ...[
+                      // Staff Info Card
+                      _buildStaffInfoCard(context, theme, isDark),
+                    ],
 
                     const SizedBox(height: 40),
                   ],
@@ -248,7 +321,157 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Widget _buildSectionHeader(ThemeData theme, {required IconData icon, required String title, required String subtitle}) {
+  Widget _buildAccountCard(User? user, ThemeData theme, bool isDark) {
+    final name = user?.displayName ?? user?.name ?? context.tr('Staff Member');
+    final email = user?.email ?? '';
+    final role = user?.roleLabel ?? (user?.rawRole ?? 'STAFF').toUpperCase();
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+            color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 28,
+            backgroundColor: AppTheme.primary.withOpacity(0.12),
+            child: Text(
+              name.isNotEmpty ? name.substring(0, 1).toUpperCase() : 'U',
+              style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.primary),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style:
+                      const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                if (email.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    email,
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppTheme.primary.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              role,
+              style: const TextStyle(
+                color: AppTheme.primary,
+                fontWeight: FontWeight.bold,
+                fontSize: 11,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLanguageCard(
+      BuildContext context, AppLocale currentLocale, ThemeData theme, bool isDark) {
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+            color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder),
+      ),
+      child: Column(
+        children: [
+          RadioListTile<AppLocale>(
+            value: AppLocale.english,
+            groupValue: currentLocale,
+            title: const Text('English (US)',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+            secondary: const Text('🇺🇸', style: TextStyle(fontSize: 22)),
+            onChanged: (val) {
+              if (val != null) {
+                ref.read(appLocaleProvider.notifier).setLocale(val);
+              }
+            },
+          ),
+          const Divider(height: 1),
+          RadioListTile<AppLocale>(
+            value: AppLocale.khmer,
+            groupValue: currentLocale,
+            title: const Text('ភាសាខ្មែរ (Khmer)',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+            secondary: const Text('🇰🇭', style: TextStyle(fontSize: 22)),
+            onChanged: (val) {
+              if (val != null) {
+                ref.read(appLocaleProvider.notifier).setLocale(val);
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStaffInfoCard(
+      BuildContext context, ThemeData theme, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.blue.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.blue.withOpacity(0.2)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.verified_user_rounded, color: Colors.blue, size: 24),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  context.tr('Staff Account Connected'),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: Colors.blue),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  context.tr(
+                      'Shop location and attendance parameters are managed by your Administrator.'),
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.white70 : Colors.black87),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader(ThemeData theme,
+      {required IconData icon,
+      required String title,
+      required String subtitle}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -258,7 +481,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(width: 10),
             Text(
               title,
-              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.bold),
             ),
           ],
         ),
@@ -294,7 +518,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               : (isDark ? AppTheme.darkBorder : AppTheme.lightBorder),
         ),
         boxShadow: value
-            ? [BoxShadow(color: iconColor.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 2))]
+            ? [
+                BoxShadow(
+                    color: iconColor.withOpacity(0.08),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2))
+              ]
             : null,
       ),
       child: SwitchListTile(
@@ -306,7 +535,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           child: Icon(icon, color: iconColor, size: 22),
         ),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+        title: Text(title,
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
         subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
         value: value,
         onChanged: onChanged,

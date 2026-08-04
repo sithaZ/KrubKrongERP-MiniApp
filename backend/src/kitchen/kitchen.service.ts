@@ -130,6 +130,33 @@ export class KitchenService {
   // ─── Daily Log Endpoints ───────────────────────────────────────────────────
 
   /**
+   * Helper: finds the most recent daily log for a product *before* the given date.
+   * Returns the computed closing stock, or 0 if no previous log exists.
+   */
+  private async getCarryForwardClosing(
+    kitchenProductId: Types.ObjectId,
+    beforeDate: string,
+    companyId?: Types.ObjectId,
+  ): Promise<number> {
+    const filter: any = {
+      kitchenProductId,
+      logDate: { $lt: beforeDate },
+    };
+    if (companyId) filter.companyId = companyId;
+
+    const prevLog = await this.logModel
+      .findOne(filter)
+      .sort({ logDate: -1 })
+      .exec();
+
+    if (!prevLog) return 0;
+
+    const available = prevLog.openingStock + prevLog.purchased + (prevLog.c2s || 0);
+    const closing = available - prevLog.used - prevLog.waste;
+    return Math.max(0, closing);
+  }
+
+  /**
    * Returns all active kitchen products joined with their log for the given date.
    * Products with no log entry for that day still appear with zero-filled values.
    */
@@ -197,33 +224,53 @@ export class KitchenService {
     if (companyId) logFilter.companyId = companyId;
     const logs = await this.logModel.find(logFilter).exec();
 
-    // 3. Calculate yesterday's date string safely without timezone offsets
-    const parts = date.split('-');
-    const year = parseInt(parts[0], 10);
-    const month = parseInt(parts[1], 10) - 1; // 0-based
-    const day = parseInt(parts[2], 10);
-    const d = new Date(Date.UTC(year, month, day));
-    d.setUTCDate(d.getUTCDate() - 1);
-    const yesterdayStr = d.toISOString().split('T')[0];
-
-    // Fetch yesterday's logs in one query
-    const yesterdayLogFilter: any = { logDate: yesterdayStr, kitchenProductId: { $in: productIds } };
-    if (companyId) yesterdayLogFilter.companyId = companyId;
-    const yesterdayLogs = await this.logModel.find(yesterdayLogFilter).exec();
-
-    // 4. Build lookup maps
+    // 3. Build today's log lookup map
     const logMap = new Map<string, KitchenDailyLog>();
     for (const log of logs) {
       logMap.set(log.kitchenProductId.toString(), log);
     }
 
-    const yesterdayLogMap = new Map<string, KitchenDailyLog>();
-    for (const log of yesterdayLogs) {
-      yesterdayLogMap.set(log.kitchenProductId.toString(), log);
+    // 4. For products WITHOUT a today-log, find the most recent previous log.
+    //    Batch-fetch the single most recent log per product (before this date).
+    const productsNeedingCarryForward = orderedProducts.filter(
+      (p) => !logMap.has(p._id.toString()),
+    );
+
+    // Use aggregation to get the most recent log per product in a single query
+    const carryForwardMap = new Map<string, number>();
+    if (productsNeedingCarryForward.length > 0) {
+      const cfProductIds = productsNeedingCarryForward.map((p) => p._id);
+      const cfFilter: any = {
+        kitchenProductId: { $in: cfProductIds },
+        logDate: { $lt: date },
+      };
+      if (companyId) cfFilter.companyId = companyId;
+
+      const prevLogs = await this.logModel.aggregate([
+        { $match: cfFilter },
+        { $sort: { logDate: -1 } },
+        {
+          $group: {
+            _id: '$kitchenProductId',
+            openingStock: { $first: '$openingStock' },
+            purchased: { $first: '$purchased' },
+            c2s: { $first: '$c2s' },
+            used: { $first: '$used' },
+            waste: { $first: '$waste' },
+          },
+        },
+      ]);
+
+      for (const prev of prevLogs) {
+        const available = prev.openingStock + prev.purchased + (prev.c2s || 0);
+        const closing = available - prev.used - prev.waste;
+        carryForwardMap.set(prev._id.toString(), Math.max(0, closing));
+      }
     }
 
     // 5. Merge products with their logs
     let parentCount = 0;
+    let subCount = 0;
     return orderedProducts.map((product) => {
       const log = logMap.get(product._id.toString());
       
@@ -232,26 +279,28 @@ export class KitchenService {
         // If a log for today already exists, use its stored openingStock (which could be edited)
         opening = log.openingStock;
       } else {
-        // If no log exists for today, default to yesterday's closing stock
-        const yesterdayLog = yesterdayLogMap.get(product._id.toString());
-        if (yesterdayLog) {
-          const yesterdayAvailable = yesterdayLog.openingStock + yesterdayLog.purchased;
-          const yesterdayClosing = yesterdayAvailable - yesterdayLog.used - yesterdayLog.waste;
-          opening = Math.max(0, yesterdayClosing);
-        }
+        // Use carry-forward from the most recent previous log (handles gaps/weekends)
+        opening = carryForwardMap.get(product._id.toString()) ?? 0;
       }
 
       const purchased = log?.purchased ?? 0;
+      const c2s = log?.c2s ?? 0;
       const used = log?.used ?? 0;
       const waste = log?.waste ?? 0;
 
       const isSub = !!product.parentId;
+      let displayNo: string;
       if (!isSub) {
         parentCount++;
+        subCount = 0;
+        displayNo = `${parentCount}`;
+      } else {
+        subCount++;
+        displayNo = `${parentCount}.${subCount}`;
       }
 
       return {
-        no: isSub ? null : parentCount,
+        no: displayNo,
         kitchenProductId: product._id.toString(),
         name: product.name,
         categoryName: product.categoryName,
@@ -260,12 +309,13 @@ export class KitchenService {
         // Editable log fields
         openingStock: opening,
         purchased,
+        c2s,
         used,
         waste,
         remarks: log?.remarks ?? '',
         // Derived (computed also on server for reference)
-        availableStock: opening + purchased,
-        closingStock: Math.max(0, opening + purchased - used - waste),
+        availableStock: opening + purchased + c2s,
+        closingStock: Math.max(0, opening + purchased + c2s - used - waste),
         logId: log?._id?.toString() ?? null,
         parentId: product.parentId?.toString() ?? null,
         isSubProduct: isSub,
@@ -414,6 +464,7 @@ export class KitchenService {
   /**
    * Helper: atomically increment (or decrement) the `purchased` field
    * on a daily log. Creates the log if it doesn't exist yet.
+   * When creating a new log, carries forward closing stock from the most recent previous day.
    */
   private async adjustDailyLogPurchased(
     kitchenProductId: string | Types.ObjectId,
@@ -421,20 +472,95 @@ export class KitchenService {
     delta: number,
     companyId?: Types.ObjectId,
   ) {
+    const productOid = new Types.ObjectId(kitchenProductId.toString());
     const filter: any = {
-      kitchenProductId: new Types.ObjectId(kitchenProductId.toString()),
+      kitchenProductId: productOid,
       logDate: date,
     };
     if (companyId) filter.companyId = companyId;
 
-    await this.logModel.findOneAndUpdate(
-      filter,
-      {
-        $inc: { purchased: delta },
-        $setOnInsert: { openingStock: 0, used: 0, waste: 0, remarks: '' },
-      },
-      { upsert: true, new: true },
-    );
+    // Check if a log already exists for this product+date
+    const existingLog = await this.logModel.findOne(filter).exec();
+
+    if (existingLog) {
+      // Log exists – just increment purchased
+      await this.logModel.findOneAndUpdate(
+        filter,
+        { $inc: { purchased: delta } },
+        { new: true },
+      );
+    } else {
+      // No log yet for today – carry forward opening stock from most recent previous day
+      const carryForward = await this.getCarryForwardClosing(
+        productOid,
+        date,
+        companyId,
+      );
+
+      await this.logModel.findOneAndUpdate(
+        filter,
+        {
+          $inc: { purchased: delta },
+          $setOnInsert: {
+            openingStock: carryForward,
+            used: 0,
+            waste: 0,
+            remarks: '',
+          },
+        },
+        { upsert: true, new: true },
+      );
+    }
+  }
+
+  private async adjustDailyLogC2S(
+    kitchenProductId: string | Types.ObjectId,
+    date: string,
+    delta: number,
+    companyId?: Types.ObjectId,
+  ): Promise<void> {
+    if (delta === 0) return;
+    const productOid =
+      typeof kitchenProductId === 'string'
+        ? new Types.ObjectId(kitchenProductId)
+        : kitchenProductId;
+
+    const filter: any = {
+      kitchenProductId: productOid,
+      logDate: date,
+    };
+    if (companyId) filter.companyId = companyId;
+
+    const existingLog = await this.logModel.findOne(filter).exec();
+
+    if (existingLog) {
+      await this.logModel.findOneAndUpdate(
+        filter,
+        { $inc: { c2s: delta } },
+        { new: true },
+      );
+    } else {
+      const carryForward = await this.getCarryForwardClosing(
+        productOid,
+        date,
+        companyId,
+      );
+
+      await this.logModel.findOneAndUpdate(
+        filter,
+        {
+          $inc: { c2s: delta },
+          $setOnInsert: {
+            openingStock: carryForward,
+            purchased: 0,
+            used: 0,
+            waste: 0,
+            remarks: '',
+          },
+        },
+        { upsert: true, new: true },
+      );
+    }
   }
 
   async createStockIn(dto: CreateStockInDto, user: RequestUser) {
@@ -450,8 +576,28 @@ export class KitchenService {
     const product = await this.productModel.findById(dto.kitchenProductId);
     if (!product) throw new NotFoundException('Kitchen product not found');
 
-    const totalPriceRiel = dto.quantity * (dto.unitPriceRiel ?? 0);
-    const totalPriceDollar = dto.quantity * (dto.unitPriceDollar ?? 0);
+    // Calculate prices supporting both total prices and unit prices
+    let totalPriceRiel = 0;
+    let unitPriceRiel = 0;
+    if (dto.totalPriceRiel !== undefined && dto.totalPriceRiel !== null) {
+      totalPriceRiel = dto.totalPriceRiel;
+      unitPriceRiel = dto.quantity > 0 ? totalPriceRiel / dto.quantity : 0;
+    } else {
+      unitPriceRiel = dto.unitPriceRiel ?? 0;
+      totalPriceRiel = dto.quantity * unitPriceRiel;
+    }
+
+    let totalPriceDollar = 0;
+    let unitPriceDollar = 0;
+    if (dto.totalPriceDollar !== undefined && dto.totalPriceDollar !== null) {
+      totalPriceDollar = dto.totalPriceDollar;
+      unitPriceDollar = dto.quantity > 0 ? totalPriceDollar / dto.quantity : 0;
+    } else {
+      unitPriceDollar = dto.unitPriceDollar ?? 0;
+      totalPriceDollar = dto.quantity * unitPriceDollar;
+    }
+
+    const c2sDate = dto.c2sDate?.trim() || dto.date;
 
     const subDistributions = (dto.subDistributions ?? []).map((sub) => ({
       kitchenProductId: new Types.ObjectId(sub.kitchenProductId),
@@ -467,32 +613,52 @@ export class KitchenService {
       productName: product.name,
       stockInUnit: dto.stockInUnit.trim(),
       quantity: dto.quantity,
-      unitPriceRiel: dto.unitPriceRiel ?? 0,
-      unitPriceDollar: dto.unitPriceDollar ?? 0,
+      unitPriceRiel,
+      unitPriceDollar,
       totalPriceRiel,
       totalPriceDollar,
       remark: dto.remark?.trim() ?? '',
       c2sQuantity: dto.c2sQuantity,
       c2sUnit: dto.c2sUnit.trim(),
+      c2sDate,
       subDistributions,
       companyId,
       createdBy,
     });
 
-    // Update daily log: parent's purchased
+    // 1. Purchased: Add to Stock-In date log for parent
     await this.adjustDailyLogPurchased(
       dto.kitchenProductId,
       dto.date,
-      dto.c2sQuantity,
+      dto.quantity,
       companyId,
     );
 
-    // Update daily log: each sub-ingredient's purchased
-    for (const sub of subDistributions) {
-      await this.adjustDailyLogPurchased(
-        sub.kitchenProductId,
-        dto.date,
-        sub.quantity,
+    // 2. C2S: Apply conversions on c2sDate
+    const totalSubQty = subDistributions.reduce((sum, s) => sum + s.quantity, 0);
+    if (subDistributions.length > 0) {
+      // Deduct converted quantity from parent item on c2sDate
+      await this.adjustDailyLogC2S(
+        dto.kitchenProductId,
+        c2sDate,
+        -totalSubQty,
+        companyId,
+      );
+      // Add converted quantity to sub-ingredients on c2sDate
+      for (const sub of subDistributions) {
+        await this.adjustDailyLogC2S(
+          sub.kitchenProductId,
+          c2sDate,
+          sub.quantity,
+          companyId,
+        );
+      }
+    } else if (dto.c2sQuantity > 0) {
+      // Direct conversion into self
+      await this.adjustDailyLogC2S(
+        dto.kitchenProductId,
+        c2sDate,
+        dto.c2sQuantity,
         companyId,
       );
     }
@@ -530,30 +696,52 @@ export class KitchenService {
 
     const companyId = existing.companyId;
 
-    // 1. Reverse old values from daily logs
+    // 1. Reverse old purchased from old stock-in date
     await this.adjustDailyLogPurchased(
       existing.kitchenProductId,
       existing.date,
-      -existing.c2sQuantity,
+      -existing.quantity,
       companyId,
     );
-    for (const sub of existing.subDistributions) {
-      await this.adjustDailyLogPurchased(
-        sub.kitchenProductId,
-        existing.date,
-        -sub.quantity,
+
+    // 2. Reverse old C2S from old c2sDate
+    const oldC2sDate = existing.c2sDate || existing.date;
+    const oldSubTotal = (existing.subDistributions || []).reduce(
+      (acc, s) => acc + s.quantity,
+      0,
+    );
+
+    if (existing.subDistributions && existing.subDistributions.length > 0) {
+      await this.adjustDailyLogC2S(
+        existing.kitchenProductId,
+        oldC2sDate,
+        oldSubTotal,
+        companyId,
+      );
+      for (const sub of existing.subDistributions) {
+        await this.adjustDailyLogC2S(
+          sub.kitchenProductId,
+          oldC2sDate,
+          -sub.quantity,
+          companyId,
+        );
+      }
+    } else if (existing.c2sQuantity > 0) {
+      await this.adjustDailyLogC2S(
+        existing.kitchenProductId,
+        oldC2sDate,
+        -existing.c2sQuantity,
         companyId,
       );
     }
 
-    // 2. Apply updates
+    // Apply model updates
     if (dto.stockInUnit !== undefined) existing.stockInUnit = dto.stockInUnit.trim();
     if (dto.quantity !== undefined) existing.quantity = dto.quantity;
-    if (dto.unitPriceRiel !== undefined) existing.unitPriceRiel = dto.unitPriceRiel;
-    if (dto.unitPriceDollar !== undefined) existing.unitPriceDollar = dto.unitPriceDollar;
     if (dto.remark !== undefined) existing.remark = dto.remark.trim();
     if (dto.c2sQuantity !== undefined) existing.c2sQuantity = dto.c2sQuantity;
     if (dto.c2sUnit !== undefined) existing.c2sUnit = dto.c2sUnit.trim();
+    if (dto.c2sDate !== undefined) existing.c2sDate = dto.c2sDate.trim();
     if (dto.subDistributions !== undefined) {
       existing.subDistributions = dto.subDistributions.map((sub) => ({
         kitchenProductId: new Types.ObjectId(sub.kitchenProductId),
@@ -563,23 +751,64 @@ export class KitchenService {
       }));
     }
 
-    existing.totalPriceRiel = existing.quantity * existing.unitPriceRiel;
-    existing.totalPriceDollar = existing.quantity * existing.unitPriceDollar;
+    if (dto.totalPriceRiel !== undefined) {
+      existing.totalPriceRiel = dto.totalPriceRiel;
+      existing.unitPriceRiel = existing.quantity > 0 ? dto.totalPriceRiel / existing.quantity : 0;
+    } else if (dto.unitPriceRiel !== undefined) {
+      existing.unitPriceRiel = dto.unitPriceRiel;
+      existing.totalPriceRiel = existing.quantity * dto.unitPriceRiel;
+    } else {
+      existing.totalPriceRiel = existing.quantity * existing.unitPriceRiel;
+    }
+
+    if (dto.totalPriceDollar !== undefined) {
+      existing.totalPriceDollar = dto.totalPriceDollar;
+      existing.unitPriceDollar = existing.quantity > 0 ? dto.totalPriceDollar / existing.quantity : 0;
+    } else if (dto.unitPriceDollar !== undefined) {
+      existing.unitPriceDollar = dto.unitPriceDollar;
+      existing.totalPriceDollar = existing.quantity * dto.unitPriceDollar;
+    } else {
+      existing.totalPriceDollar = existing.quantity * existing.unitPriceDollar;
+    }
 
     await existing.save();
 
-    // 3. Apply new values to daily logs
+    const newC2sDate = existing.c2sDate || existing.date;
+
+    // 3. Apply new purchased to new stock-in date
     await this.adjustDailyLogPurchased(
       existing.kitchenProductId,
       existing.date,
-      existing.c2sQuantity,
+      existing.quantity,
       companyId,
     );
-    for (const sub of existing.subDistributions) {
-      await this.adjustDailyLogPurchased(
-        sub.kitchenProductId,
-        existing.date,
-        sub.quantity,
+
+    // 4. Apply new C2S to new c2sDate
+    const newSubTotal = (existing.subDistributions || []).reduce(
+      (acc, s) => acc + s.quantity,
+      0,
+    );
+
+    if (existing.subDistributions && existing.subDistributions.length > 0) {
+      await this.adjustDailyLogC2S(
+        existing.kitchenProductId,
+        newC2sDate,
+        -newSubTotal,
+        companyId,
+      );
+      for (const sub of existing.subDistributions) {
+        await this.adjustDailyLogC2S(
+          sub.kitchenProductId,
+          newC2sDate,
+          sub.quantity,
+          companyId,
+        );
+      }
+    } else if (existing.c2sQuantity > 0) {
+      await this.adjustDailyLogC2S(
+        existing.kitchenProductId,
+        newC2sDate,
+        existing.c2sQuantity,
         companyId,
       );
     }
@@ -599,23 +828,46 @@ export class KitchenService {
 
     const companyId = existing.companyId;
 
-    // Reverse purchased values from daily logs
+    // Reverse purchased from stock-in purchase date
     await this.adjustDailyLogPurchased(
       existing.kitchenProductId,
       existing.date,
-      -existing.c2sQuantity,
+      -existing.quantity,
       companyId,
     );
-    for (const sub of existing.subDistributions) {
-      await this.adjustDailyLogPurchased(
-        sub.kitchenProductId,
-        existing.date,
-        -sub.quantity,
+
+    // Reverse C2S from c2sDate
+    const targetC2sDate = existing.c2sDate || existing.date;
+    const subTotal = (existing.subDistributions || []).reduce(
+      (acc, s) => acc + s.quantity,
+      0,
+    );
+
+    if (existing.subDistributions && existing.subDistributions.length > 0) {
+      await this.adjustDailyLogC2S(
+        existing.kitchenProductId,
+        targetC2sDate,
+        subTotal,
+        companyId,
+      );
+      for (const sub of existing.subDistributions) {
+        await this.adjustDailyLogC2S(
+          sub.kitchenProductId,
+          targetC2sDate,
+          -sub.quantity,
+          companyId,
+        );
+      }
+    } else if (existing.c2sQuantity > 0) {
+      await this.adjustDailyLogC2S(
+        existing.kitchenProductId,
+        targetC2sDate,
+        -existing.c2sQuantity,
         companyId,
       );
     }
 
-    await this.stockInModel.deleteOne({ _id: id });
+    await existing.deleteOne();
     return { success: true };
   }
 
@@ -651,6 +903,7 @@ export class KitchenService {
       remark: entry.remark,
       c2sQuantity: entry.c2sQuantity,
       c2sUnit: entry.c2sUnit,
+      c2sDate: entry.c2sDate || entry.date,
       subDistributions: entry.subDistributions.map((sub) => ({
         kitchenProductId: sub.kitchenProductId.toString(),
         name: sub.name,

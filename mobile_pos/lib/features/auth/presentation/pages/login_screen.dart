@@ -52,6 +52,36 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     });
 
+    // On app launch, while checking stored token, display a clean splash screen
+    final isInitialCheck = (authState.status == AuthStatus.initial ||
+            authState.status == AuthStatus.loading) &&
+        authState.user == null &&
+        authState.failure == null &&
+        _emailController.text.isEmpty;
+
+    if (isInitialCheck) {
+      return Scaffold(
+        backgroundColor: colorScheme.surface,
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AppLogo(size: 110, color: colorScheme.primary),
+              const SizedBox(height: 28),
+              CircularProgressIndicator(color: colorScheme.primary),
+              const SizedBox(height: 16),
+              Text(
+                context.tr('Loading...'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       body: SafeArea(
         child: LoadingOverlay(

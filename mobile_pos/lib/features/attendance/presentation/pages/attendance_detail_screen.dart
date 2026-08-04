@@ -23,11 +23,37 @@ class AttendanceDetailScreen extends ConsumerStatefulWidget {
 class _AttendanceDetailScreenState extends ConsumerState<AttendanceDetailScreen> {
   late Map<String, dynamic> _currentRecord;
   bool _isLoading = false;
+  bool _isFetchingDetail = false;
 
   @override
   void initState() {
     super.initState();
     _currentRecord = Map<String, dynamic>.from(widget.record);
+    _fetchDetail();
+  }
+
+  Future<void> _fetchDetail() async {
+    final recordId = _currentRecord['_id'] ?? _currentRecord['id'];
+    if (recordId == null || recordId.toString().isEmpty) return;
+
+    if (mounted) {
+      setState(() => _isFetchingDetail = true);
+    }
+    try {
+      final service = ref.read(attendanceServiceProvider);
+      final detailed = await service.getAttendanceById(recordId.toString());
+      if (mounted && detailed.isNotEmpty) {
+        setState(() {
+          _currentRecord = detailed;
+          _isFetchingDetail = false;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error fetching attendance detail: $e');
+      if (mounted) {
+        setState(() => _isFetchingDetail = false);
+      }
+    }
   }
 
   Color _getStatusColor(String? status) {
@@ -65,7 +91,7 @@ class _AttendanceDetailScreenState extends ConsumerState<AttendanceDetailScreen>
   String _formatDateTime(String? dateStr) {
     if (dateStr == null) return '--:--';
     try {
-      final date = DateTime.parse(dateStr);
+      final date = DateTime.parse(dateStr).toLocal();
       return DateFormat('hh:mm a').format(date);
     } catch (_) {
       return dateStr;
@@ -75,7 +101,7 @@ class _AttendanceDetailScreenState extends ConsumerState<AttendanceDetailScreen>
   String _formatFullDate(String? dateStr) {
     if (dateStr == null) return '--';
     try {
-      final date = DateTime.parse(dateStr);
+      final date = DateTime.parse(dateStr).toLocal();
       return DateFormat('EEEE, MMMM d, yyyy').format(date);
     } catch (_) {
       return dateStr;
@@ -93,15 +119,15 @@ class _AttendanceDetailScreenState extends ConsumerState<AttendanceDetailScreen>
     DateTime? checkOutDateTime;
 
     if (_currentRecord['checkInTime'] != null) {
-      checkInDateTime = DateTime.parse(_currentRecord['checkInTime']);
+      checkInDateTime = DateTime.parse(_currentRecord['checkInTime']).toLocal();
     } else if (_currentRecord['checkIn'] != null) {
-      checkInDateTime = DateTime.parse(_currentRecord['checkIn']);
+      checkInDateTime = DateTime.parse(_currentRecord['checkIn']).toLocal();
     }
 
     if (_currentRecord['checkOutTime'] != null) {
-      checkOutDateTime = DateTime.parse(_currentRecord['checkOutTime']);
+      checkOutDateTime = DateTime.parse(_currentRecord['checkOutTime']).toLocal();
     } else if (_currentRecord['checkOut'] != null) {
-      checkOutDateTime = DateTime.parse(_currentRecord['checkOut']);
+      checkOutDateTime = DateTime.parse(_currentRecord['checkOut']).toLocal();
     }
 
     final checkInTimeController = TextEditingController(
@@ -209,22 +235,23 @@ class _AttendanceDetailScreenState extends ConsumerState<AttendanceDetailScreen>
                             };
 
                             if (checkInTimeController.text.isNotEmpty) {
-                              payload['checkInTime'] = '${baseDateStr}T${checkInTimeController.text}:00.000Z';
+                              payload['checkInTime'] = '${baseDateStr}T${checkInTimeController.text}:00.000+07:00';
                               payload['checkIn'] = payload['checkInTime'];
                             }
 
                             if (checkOutTimeController.text.isNotEmpty) {
-                              payload['checkOutTime'] = '${baseDateStr}T${checkOutTimeController.text}:00.000Z';
+                              payload['checkOutTime'] = '${baseDateStr}T${checkOutTimeController.text}:00.000+07:00';
                               payload['checkOut'] = payload['checkOutTime'];
                             }
 
                             await service.updateAttendance(_currentRecord['_id'], payload);
 
-                            // Force refresh listings
+                            // Force refresh listings and detail view
                             ref.invalidate(attendanceRecordsProvider);
                             if (_currentRecord['staffId']?['_id'] != null) {
                               ref.invalidate(employeeAttendanceHistoryProvider(_currentRecord['staffId']['_id']));
                             }
+                            await _fetchDetail();
 
                             if (mounted) {
                               Navigator.pop(context); // Close dialog
@@ -237,8 +264,6 @@ class _AttendanceDetailScreenState extends ConsumerState<AttendanceDetailScreen>
                                 icon: Icons.check_circle_outline,
                                 iconColor: Colors.green,
                               );
-                              // Pop back
-                              Navigator.pop(context);
                             }
                           } catch (e) {
                             final displayMessage = e is Failure ? e.message : e.toString();
@@ -285,6 +310,14 @@ class _AttendanceDetailScreenState extends ConsumerState<AttendanceDetailScreen>
     final roleName = staff?['role'] ?? context.tr('Employee');
     final employeeCode = staff?['employeeCode'] ?? context.tr('EMP-N/A');
 
+    final shiftObj = (staff is Map && staff['shiftId'] is Map)
+        ? staff['shiftId']
+        : (_currentRecord['shiftId'] is Map ? _currentRecord['shiftId'] : null);
+    final shiftName = shiftObj?['shiftName'] ?? (staff is Map ? staff['shiftName'] : null) ?? _currentRecord['shiftName'];
+    final shiftStartTime = shiftObj?['startTime'] ?? (staff is Map ? staff['shiftStartTime'] : null) ?? _currentRecord['shiftStartTime'] ?? '08:00';
+    final shiftEndTime = shiftObj?['endTime'] ?? (staff is Map ? staff['shiftEndTime'] : null) ?? _currentRecord['shiftEndTime'] ?? '17:00';
+    final shiftGraceMinutes = shiftObj?['gracePeriodMinutes'] ?? (staff is Map ? staff['shiftGracePeriodMinutes'] : null) ?? 15;
+
     final checkInVal = _currentRecord['checkInTime'] ?? _currentRecord['checkIn'];
     final checkOutVal = _currentRecord['checkOutTime'] ?? _currentRecord['checkOut'];
 
@@ -306,10 +339,31 @@ class _AttendanceDetailScreenState extends ConsumerState<AttendanceDetailScreen>
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr('Attendance Detail')),
+        actions: [
+          if (isOwnerOrAdmin)
+            IconButton(
+              icon: const Icon(Icons.edit_calendar_rounded),
+              tooltip: context.tr('Manual Correction'),
+              onPressed: _showCorrectionDialog,
+            ),
+          IconButton(
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: context.tr('Refresh'),
+            onPressed: _fetchDetail,
+          ),
+        ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+      body: RefreshIndicator(
+        onRefresh: _fetchDetail,
         child: Column(
+          children: [
+            if (_isFetchingDetail)
+              const LinearProgressIndicator(minHeight: 3),
+            Expanded(
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // 1. Employee Profile Header Card
@@ -372,7 +426,7 @@ class _AttendanceDetailScreenState extends ConsumerState<AttendanceDetailScreen>
                 ),
               ),
             ),
-            if (staff != null && staff['shiftName'] != null) ...[
+            if (shiftName != null) ...[
               const SizedBox(height: 12),
               Card(
                 elevation: 0,
@@ -392,12 +446,12 @@ class _AttendanceDetailScreenState extends ConsumerState<AttendanceDetailScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Shift: ${staff['shiftName']}',
+                              'Shift: $shiftName',
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Schedule: ${staff['shiftStartTime']} - ${staff['shiftEndTime']} (Grace Period: ${staff['shiftGracePeriodMinutes'] ?? 15} mins)',
+                              'Schedule: $shiftStartTime - $shiftEndTime (Grace Period: $shiftGraceMinutes mins)',
                               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                             ),
                           ],
@@ -634,7 +688,11 @@ class _AttendanceDetailScreenState extends ConsumerState<AttendanceDetailScreen>
           ],
         ),
       ),
-    );
+    ),
+  ],
+),
+),
+);
   }
 
   Widget _buildMetricTile({

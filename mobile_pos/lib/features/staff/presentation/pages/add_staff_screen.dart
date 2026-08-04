@@ -100,15 +100,20 @@ class _AddStaffScreenState extends ConsumerState<AddStaffScreen> {
         // Pre-select first active shift if available
         final activeShifts = _shifts.where((s) => s['isActive'] == true).toList();
         if (activeShifts.isNotEmpty) {
-          _selectedShiftId = activeShifts.first['_id'];
+          _selectedShiftId = (activeShifts.first['_id'] ?? activeShifts.first['id'])?.toString();
         } else if (_shifts.isNotEmpty) {
-          _selectedShiftId = _shifts.first['_id'];
+          _selectedShiftId = (_shifts.first['_id'] ?? _shifts.first['id'])?.toString();
         }
         
         if (_selectedShiftId != null) {
-          final sel = _shifts.firstWhere((s) => s['_id'] == _selectedShiftId);
-          _startTime = sel['startTime'] ?? '08:00';
-          _endTime = sel['endTime'] ?? '17:00';
+          final sel = _shifts.firstWhere(
+            (s) => (s['_id'] ?? s['id'])?.toString() == _selectedShiftId,
+            orElse: () => null,
+          );
+          if (sel != null) {
+            _startTime = sel['startTime'] ?? '08:00';
+            _endTime = sel['endTime'] ?? '17:00';
+          }
         }
       });
     } catch (e) {
@@ -357,23 +362,28 @@ class _AddStaffScreenState extends ConsumerState<AddStaffScreen> {
       String? finalShiftId = _selectedShiftId;
 
       try {
-        if (_selectedShiftId != null) {
-          final selectedShift = _shifts.firstWhere((s) => s['_id'] == _selectedShiftId);
-          final defaultStart = selectedShift['startTime'] ?? '00:00';
-          final defaultEnd = selectedShift['endTime'] ?? '00:00';
+        if (_selectedShiftId != null && _shifts.isNotEmpty) {
+          final selectedShift = _shifts.firstWhere(
+            (s) => (s['_id'] ?? s['id'])?.toString() == _selectedShiftId?.toString(),
+            orElse: () => null,
+          );
+          if (selectedShift != null) {
+            final defaultStart = selectedShift['startTime'] ?? '00:00';
+            final defaultEnd = selectedShift['endTime'] ?? '00:00';
 
-          if (defaultStart != _startTime || defaultEnd != _endTime) {
-            // Shift timings differ from the default shift settings, create a custom shift
-            final service = ref.read(attendanceServiceProvider);
-            final newShift = await service.createShift({
-              'shiftName': '${selectedShift['shiftName'] ?? 'Shift'} (Custom)',
-              'startTime': _startTime,
-              'endTime': _endTime,
-              'gracePeriodMinutes': selectedShift['gracePeriodMinutes'] ?? 15,
-              'breakMinutes': selectedShift['breakMinutes'] ?? 60,
-              'isActive': false, // Hide from standard shift list
-            });
-            finalShiftId = newShift['_id'] ?? newShift['id'];
+            if (defaultStart != _startTime || defaultEnd != _endTime) {
+              // Shift timings differ from the default shift settings, create a custom shift
+              final service = ref.read(attendanceServiceProvider);
+              final newShift = await service.createShift({
+                'shiftName': '${selectedShift['shiftName'] ?? 'Shift'} (Custom)',
+                'startTime': _startTime,
+                'endTime': _endTime,
+                'gracePeriodMinutes': selectedShift['gracePeriodMinutes'] ?? 15,
+                'breakMinutes': selectedShift['breakMinutes'] ?? 60,
+                'isActive': false, // Hide from standard shift list
+              });
+              finalShiftId = (newShift['_id'] ?? newShift['id'])?.toString() ?? _selectedShiftId;
+            }
           }
         }
       } catch (e) {

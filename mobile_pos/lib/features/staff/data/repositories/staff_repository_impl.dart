@@ -57,6 +57,10 @@ class StaffRepositoryImpl implements StaffRepository {
         salaryType: employee.salaryType,
         baseSalary: employee.baseSalary,
         phone: employee.phone,
+        hireDate: employee.hireDate,
+        shiftId: employee.shiftId,
+        daysOff: employee.daysOff,
+        specificDatesOff: employee.specificDatesOff,
       );
 
       final response = await _remoteDataSource.createEmployee(model.toJson());
@@ -88,6 +92,10 @@ class StaffRepositoryImpl implements StaffRepository {
         baseSalary: employee.baseSalary,
         phone: employee.phone,
         isActive: employee.isActive,
+        hireDate: employee.hireDate,
+        shiftId: employee.shiftId,
+        daysOff: employee.daysOff,
+        specificDatesOff: employee.specificDatesOff,
       );
 
       final updatedModel = await _remoteDataSource.updateEmployee(employee.id, model.toJson());

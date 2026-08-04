@@ -47,9 +47,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       rethrow;
     } on app_errors.AuthException {
       rethrow;
-    } on DioException catch (e) {
-      print('Dio login error status: ${e.response?.statusCode}');
-      print('Dio login error response: ${e.response?.data}');
+    } catch (e) {
       throw _handleDioException(e);
     }
   }
@@ -148,38 +146,54 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     }
   }
 
-  /// Convert DioException to appropriate exception
-  Never _handleDioException(DioException e) {
-    if (e.response?.statusCode == 401) {
+  /// Convert DioException or any web exception to appropriate failure
+  Never _handleDioException(dynamic e) {
+    if (e is app_errors.ServerException ||
+        e is app_errors.AuthException ||
+        e is app_errors.ValidationException ||
+        e is app_errors.NetworkException) {
+      throw e;
+    }
+
+    if (e is DioException) {
+      final status = e.response?.statusCode;
+      if (status == 401) {
+        throw app_errors.AuthException('Invalid email or password');
+      }
+      if (status == 400) {
+        final errors = e.response?.data['errors'] as Map<String, dynamic>?;
+        throw app_errors.ValidationException(
+          e.response?.data['message']?.toString() ?? 'Validation error',
+          errors?.cast<String, String>(),
+        );
+      }
+      if (status == 404) {
+        throw app_errors.ServerException(
+          e.response?.data['message']?.toString() ?? 'Not found',
+        );
+      }
+      if (e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.sendTimeout) {
+        throw app_errors.NetworkException(
+          'Connection timeout. Please check your internet connection.',
+        );
+      }
+      if (e.type == DioExceptionType.connectionError ||
+          e.error?.toString().contains('SocketException') == true) {
+        throw app_errors.NetworkException(
+          'No internet connection. Please check your network.',
+        );
+      }
+    }
+
+    final errStr = e.toString();
+    if (errStr.contains('401')) {
       throw app_errors.AuthException('Invalid email or password');
     }
-    if (e.response?.statusCode == 400) {
-      final errors = e.response?.data['errors'] as Map<String, dynamic>?;
-      throw app_errors.ValidationException(
-        e.response?.data['message'] ?? 'Validation error',
-        errors?.cast<String, String>(),
-      );
-    }
-    if (e.response?.statusCode == 404) {
-      throw app_errors.ServerException(
-        e.response?.data['message'] ?? 'Not found',
-      );
-    }
-    if (e.type == DioExceptionType.connectionTimeout ||
-        e.type == DioExceptionType.receiveTimeout ||
-        e.type == DioExceptionType.sendTimeout) {
-      throw app_errors.NetworkException(
-        'Connection timeout. Please check your internet connection.',
-      );
-    }
-    if (e.type == DioExceptionType.connectionError ||
-        e.error?.toString().contains('SocketException') == true) {
-      throw app_errors.NetworkException(
-        'No internet connection. Please check your network.',
-      );
-    }
+
     throw app_errors.ServerException(
-      e.response?.data['message'] ?? 'Server error: ${e.message}',
+      'Login failed. Please check your credentials.',
     );
   }
 }

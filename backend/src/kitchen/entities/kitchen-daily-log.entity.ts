@@ -16,6 +16,9 @@ export class KitchenDailyLog extends Document {
   @Prop({ required: true, min: 0, default: 0 })
   purchased: number;
 
+  @Prop({ required: true, default: 0 })
+  c2s: number;
+
   @Prop({ required: true, min: 0, default: 0 })
   used: number;
 

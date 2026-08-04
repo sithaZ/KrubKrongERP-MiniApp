@@ -23,7 +23,12 @@ async function bootstrap() {
       transform: true,            
     }),
   );
-  app.enableCors();
+  app.enableCors({
+    origin: true,
+    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
+    credentials: true,
+    allowedHeaders: 'Content-Type, Accept, Authorization',
+  });
   
   await app.listen(port, '0.0.0.0');
   console.log(`Application is running on port: ${port}`);

@@ -7,17 +7,22 @@ final attendanceServiceProvider = Provider<AttendanceService>((ref) {
   return AttendanceService(dio);
 });
 
-final shopSettingsProvider = FutureProvider<Map<String, dynamic>>((ref) async {
+final shopSettingsProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
   final service = ref.watch(attendanceServiceProvider);
   return await service.getShopSettings();
 });
 
-final attendanceRecordsProvider = FutureProvider<List<dynamic>>((ref) async {
+final attendanceRecordsProvider = FutureProvider.autoDispose<List<dynamic>>((ref) async {
   final service = ref.watch(attendanceServiceProvider);
   return await service.getAllAttendance();
 });
 
-final employeeAttendanceHistoryProvider = FutureProvider.family<List<dynamic>, String>((ref, employeeId) async {
+final employeeAttendanceHistoryProvider = FutureProvider.autoDispose.family<List<dynamic>, String>((ref, employeeId) async {
   final service = ref.watch(attendanceServiceProvider);
   return await service.getAttendanceHistory(employeeId);
+});
+
+final attendanceMetricsProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
+  final service = ref.watch(attendanceServiceProvider);
+  return await service.getDashboardMetrics();
 });

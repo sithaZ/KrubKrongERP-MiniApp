@@ -20,4 +20,5 @@ abstract class AppRoutePaths {
   static const kitchenInventory = '/kitchen-inventory';
   static const orders = '/orders';
   static const attendanceDetail = '/attendance/detail';
+  static const dayOffSchedule = '/day-off-schedule';
 }

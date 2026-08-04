@@ -74,6 +74,10 @@ export class KitchenStockIn extends Document {
   @Prop({ required: true, trim: true })
   c2sUnit: string;
 
+  /** Date when C2S is applied to daily inventory tracking (YYYY-MM-DD) */
+  @Prop({ required: false, index: true })
+  c2sDate?: string;
+
   /**
    * For parent ingredients with sub-ingredients:
    * how the purchase distributes to each sub's stock tracking.

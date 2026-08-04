@@ -214,14 +214,17 @@ export class AttendanceService implements OnModuleInit {
   }
 
   private getTodayString(date = new Date()) {
-    return date.toISOString().split('T')[0];
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Phnom_Penh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
   }
 
   private parseTime(timeStr: string, baseDate: Date): Date {
-    const [hours, minutes] = timeStr.split(':').map(Number);
-    const date = new Date(baseDate);
-    date.setHours(hours, minutes, 0, 0);
-    return date;
+    const dateStr = this.getTodayString(baseDate);
+    return new Date(`${dateStr}T${timeStr}:00.000+07:00`);
   }
 
   private calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -248,7 +251,25 @@ export class AttendanceService implements OnModuleInit {
   }
 
   async findAllShifts() {
-    return this.shiftModel.find().exec();
+    let shifts = await this.shiftModel.find().exec();
+    if (!shifts || shifts.length === 0) {
+      const defaultMorning = await this.shiftModel.create({
+        shiftName: 'Morning Shift',
+        startTime: '08:00',
+        endTime: '17:00',
+        gracePeriodMinutes: 15,
+        isActive: true,
+      });
+      const defaultEvening = await this.shiftModel.create({
+        shiftName: 'Evening Shift',
+        startTime: '16:00',
+        endTime: '01:00',
+        gracePeriodMinutes: 15,
+        isActive: true,
+      });
+      shifts = [defaultMorning, defaultEvening];
+    }
+    return shifts;
   }
 
   async findShiftById(id: string) {
@@ -418,6 +439,11 @@ export class AttendanceService implements OnModuleInit {
       throw new BadRequestException('Cannot record attendance in the future');
     }
 
+    // Prevent check-in on scheduled day off
+    if (employee.specificDatesOff && employee.specificDatesOff.includes(attendanceDate)) {
+      throw new BadRequestException('Today is your scheduled Day Off. No attendance check-in is required!');
+    }
+
     // Prevent double check-in per day
     const existing = await this.attendanceModel.findOne({
       staffId: employee._id,
@@ -437,15 +463,16 @@ export class AttendanceService implements OnModuleInit {
       }
     }
 
-    // Calculate lateness based on assigned shift
-    const shiftStartTime = this.parseTime(shift.startTime, now);
-    const graceLimit = new Date(shiftStartTime.getTime() + shift.gracePeriodMinutes * 60 * 1000);
+    // Calculate lateness based on employee's custom start time (if set) or shift start time
+    const effectiveStartTimeStr = employee.customStartTime || shift.startTime;
+    const effectiveStartTime = this.parseTime(effectiveStartTimeStr, now);
+    const graceLimit = new Date(effectiveStartTime.getTime() + shift.gracePeriodMinutes * 60 * 1000);
     
     let lateMinutes = 0;
     let attendanceStatus = AttendanceStatus.PRESENT;
 
     if (now > graceLimit) {
-      lateMinutes = Math.round((now.getTime() - shiftStartTime.getTime()) / (60 * 1000));
+      lateMinutes = Math.round((now.getTime() - effectiveStartTime.getTime()) / (60 * 1000));
       attendanceStatus = AttendanceStatus.LATE;
     }
 
@@ -489,12 +516,31 @@ export class AttendanceService implements OnModuleInit {
     const now = new Date();
     const attendanceDate = this.getTodayString(now);
 
-    const attendance = await this.attendanceModel.findOne({
+    // Also compute yesterday's date string for cross-midnight night shifts
+    // (e.g. staff checked in at 17:00 on day N, checks out at 01:00 on day N+1)
+    const yesterdayDate = this.getTodayString(new Date(now.getTime() - 24 * 60 * 60 * 1000));
+
+    let attendance = await this.attendanceModel.findOne({
       $or: [
         { staffId: employee._id, attendanceDate },
-        { employeeId: employee._id, workDate: attendanceDate }
+        { staffId: employee._id, workDate: attendanceDate },
+        { employeeId: employee._id, attendanceDate },
+        { employeeId: employee._id, workDate: attendanceDate },
       ]
     });
+
+    // If no record for today, check if there's an OPEN record from yesterday
+    // (checked in but not yet checked out — typical for night shifts crossing midnight)
+    if (!attendance) {
+      attendance = await this.attendanceModel.findOne({
+        $or: [
+          { staffId: employee._id, attendanceDate: yesterdayDate, checkOutTime: null, checkOut: null },
+          { staffId: employee._id, workDate: yesterdayDate, checkOutTime: null, checkOut: null },
+          { employeeId: employee._id, attendanceDate: yesterdayDate, checkOutTime: null, checkOut: null },
+          { employeeId: employee._id, workDate: yesterdayDate, checkOutTime: null, checkOut: null },
+        ]
+      });
+    }
 
     if (!attendance) {
       throw new NotFoundException("We couldn't find a check-in record for you today. Please check in first before checking out!");
@@ -583,6 +629,7 @@ export class AttendanceService implements OnModuleInit {
   async getMyToday(currentUser: RequestUser) {
     const employee = await this.resolveCurrentEmployee(currentUser);
     const today = this.getTodayString();
+    const isDayOff = employee.specificDatesOff && employee.specificDatesOff.includes(today);
 
     const record = await this.attendanceModel.findOne({
       staffId: employee._id,
@@ -590,6 +637,15 @@ export class AttendanceService implements OnModuleInit {
     });
 
     if (!record) {
+      if (isDayOff) {
+        return {
+          checkedIn: false,
+          isDayOff: true,
+          status: 'day_off',
+          attendanceStatus: AttendanceStatus.DAY_OFF,
+          note: 'Scheduled Day Off',
+        };
+      }
       return { checkedIn: false, attendanceStatus: AttendanceStatus.ABSENT };
     }
 
@@ -625,9 +681,14 @@ export class AttendanceService implements OnModuleInit {
       throw new ForbiddenException('Only managers and owners can access global attendance records');
     }
 
-    // Apply filters
+    // Apply date filters
     if (query.date) {
       filter.attendanceDate = query.date;
+    } else if (query.startDate || query.endDate) {
+      // Date range filter (used by web_admin dashboard)
+      filter.attendanceDate = {};
+      if (query.startDate) filter.attendanceDate.$gte = query.startDate;
+      if (query.endDate) filter.attendanceDate.$lte = query.endDate;
     }
 
     if (query.staff) {
@@ -692,8 +753,9 @@ export class AttendanceService implements OnModuleInit {
 
   async update(id: string, dto: UpdateAttendanceDto, currentUser: RequestUser) {
     const userRole = currentUser.role?.toUpperCase();
-    if (userRole !== 'OWNER' && userRole !== 'ADMIN') {
-      throw new ForbiddenException('Only owners and administrators are allowed to edit or record manual attendance');
+    const normalizedRole = this.getNormalizedRole(currentUser);
+    if (userRole !== 'OWNER' && userRole !== 'ADMIN' && normalizedRole !== Role.MANAGER) {
+      throw new ForbiddenException('Only owners, admins, and managers are allowed to edit or record manual attendance');
     }
 
     const attendance = await this.attendanceModel.findById(id);
@@ -763,11 +825,13 @@ export class AttendanceService implements OnModuleInit {
       }
 
       if (attendance.checkInTime) {
-        const shiftStartTime = this.parseTime(shift.startTime, attendance.checkInTime);
-        const graceLimit = new Date(shiftStartTime.getTime() + shift.gracePeriodMinutes * 60 * 1000);
+        // Use employee's custom start time if set, otherwise fall back to shift start time
+        const effectiveStartTimeStr = employee.customStartTime || shift.startTime;
+        const effectiveStartTime = this.parseTime(effectiveStartTimeStr, attendance.checkInTime);
+        const graceLimit = new Date(effectiveStartTime.getTime() + shift.gracePeriodMinutes * 60 * 1000);
         
         if (attendance.checkInTime > graceLimit) {
-          attendance.lateMinutes = Math.round((attendance.checkInTime.getTime() - shiftStartTime.getTime()) / (60 * 1000));
+          attendance.lateMinutes = Math.round((attendance.checkInTime.getTime() - effectiveStartTime.getTime()) / (60 * 1000));
         } else {
           attendance.lateMinutes = 0;
         }
@@ -797,28 +861,61 @@ export class AttendanceService implements OnModuleInit {
       }
     }
 
-    // Direct DTO overrides if specifically passed by manager
+    // Direct DTO overrides if specifically passed by manager.
+    // IMPORTANT: When a manager explicitly picks a status, it MUST be respected.
+    // The manager's explicit choice always wins over auto-calculated lateMinutes.
     if (dto.attendanceStatus) {
-      attendance.attendanceStatus = dto.attendanceStatus;
-      if (dto.attendanceStatus === AttendanceStatus.ABSENT) {
-        attendance.status = 'absent';
-      } else if (dto.attendanceStatus === AttendanceStatus.HALF_DAY) {
-        attendance.status = 'half_day';
-      } else if (dto.attendanceStatus === AttendanceStatus.LATE) {
-        attendance.status = 'late';
-      } else {
-        attendance.status = 'present';
+      // Manager explicitly chose this status — apply it directly
+      attendance.attendanceStatus = dto.attendanceStatus as AttendanceStatus;
+      switch (dto.attendanceStatus) {
+        case AttendanceStatus.PRESENT:
+          attendance.status = 'present';
+          // Manager overrode to PRESENT, so clear late minutes
+          attendance.lateMinutes = 0;
+          break;
+        case AttendanceStatus.ABSENT:
+          attendance.status = 'absent';
+          break;
+        case AttendanceStatus.HALF_DAY:
+          attendance.status = 'half_day';
+          break;
+        case AttendanceStatus.LATE:
+          attendance.status = 'late';
+          break;
+        case AttendanceStatus.LEAVE:
+          attendance.status = 'present'; // no legacy equivalent
+          break;
+        case AttendanceStatus.HOLIDAY:
+          attendance.status = 'present'; // no legacy equivalent
+          break;
+        default:
+          attendance.status = 'present';
       }
     } else if (dto.status) {
+      // Legacy status field — also respect manager's explicit choice
       attendance.status = dto.status;
-      if (dto.status === 'absent') {
-        attendance.attendanceStatus = AttendanceStatus.ABSENT;
-      } else if (dto.status === 'half_day') {
-        attendance.attendanceStatus = AttendanceStatus.HALF_DAY;
-      } else if (dto.status === 'late') {
+      switch (dto.status) {
+        case 'present':
+          attendance.attendanceStatus = AttendanceStatus.PRESENT;
+          attendance.lateMinutes = 0;
+          break;
+        case 'absent':
+          attendance.attendanceStatus = AttendanceStatus.ABSENT;
+          break;
+        case 'half_day':
+          attendance.attendanceStatus = AttendanceStatus.HALF_DAY;
+          break;
+        case 'late':
+          attendance.attendanceStatus = AttendanceStatus.LATE;
+          break;
+        default:
+          attendance.attendanceStatus = AttendanceStatus.PRESENT;
+      }
+    } else {
+      // No explicit status in DTO — auto-resolve from recalculated lateMinutes
+      if (attendance.lateMinutes > 0 && (attendance.status === 'present' || attendance.attendanceStatus === AttendanceStatus.PRESENT)) {
+        attendance.status = 'late';
         attendance.attendanceStatus = AttendanceStatus.LATE;
-      } else {
-        attendance.attendanceStatus = AttendanceStatus.PRESENT;
       }
     }
 
@@ -870,6 +967,35 @@ export class AttendanceService implements OnModuleInit {
     }
 
     return attendance.save();
+  }
+
+  async remove(id: string, currentUser: RequestUser) {
+    const normalizedRole = this.getNormalizedRole(currentUser);
+    const isOwnerOrAdmin =
+      currentUser.role?.toUpperCase() === 'OWNER' ||
+      currentUser.role?.toUpperCase() === 'ADMIN';
+
+    if (normalizedRole === Role.MANAGER && !isOwnerOrAdmin && !currentUser.companyId) {
+      throw new ForbiddenException('Manager account is missing company access');
+    } else if (!isOwnerOrAdmin && normalizedRole !== Role.MANAGER) {
+      throw new ForbiddenException('Only owners, admins, and managers can remove attendance records');
+    }
+
+    const attendance = await this.attendanceModel.findById(id);
+    if (!attendance) {
+      throw new NotFoundException(`Attendance record with ID ${id} not found`);
+    }
+
+    const targetStaffId = attendance.staffId || attendance.employeeId;
+    if (targetStaffId) {
+      const employee = await this.employeeModel.findById(targetStaffId);
+      if (employee) {
+        await this.findAccessibleEmployee(employee._id.toString(), currentUser);
+      }
+    }
+
+    await this.attendanceModel.findByIdAndDelete(id);
+    return { message: 'Attendance record removed successfully', id };
   }
 
   // ───────────────────────────────────────────────────────────────────────────

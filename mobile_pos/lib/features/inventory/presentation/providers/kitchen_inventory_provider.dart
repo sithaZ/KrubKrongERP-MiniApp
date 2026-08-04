@@ -120,8 +120,11 @@ class KitchenApiService {
     required double quantity,
     required double c2sQuantity,
     required String c2sUnit,
+    String? c2sDate,
     double unitPriceRiel = 0,
     double unitPriceDollar = 0,
+    double totalPriceRiel = 0,
+    double totalPriceDollar = 0,
     String remark = '',
     List<SubDistribution>? subDistributions,
   }) async {
@@ -134,8 +137,11 @@ class KitchenApiService {
         'quantity': quantity,
         'c2sQuantity': c2sQuantity,
         'c2sUnit': c2sUnit,
+        if (c2sDate != null && c2sDate.isNotEmpty) 'c2sDate': c2sDate,
         'unitPriceRiel': unitPriceRiel,
         'unitPriceDollar': unitPriceDollar,
+        'totalPriceRiel': totalPriceRiel,
+        'totalPriceDollar': totalPriceDollar,
         'remark': remark,
         if (subDistributions != null && subDistributions.isNotEmpty)
           'subDistributions': subDistributions.map((s) => s.toJson()).toList(),
@@ -147,6 +153,37 @@ class KitchenApiService {
   /// Deletes a stock-in entry.
   Future<void> deleteStockIn(String id) async {
     await _client.delete('${ApiConstants.kitchenStockInEndpoint}/$id');
+  }
+
+  /// Updates an existing stock-in entry (e.g. converting to store stock).
+  Future<KitchenStockIn> updateStockIn({
+    required String id,
+    double? quantity,
+    String? stockInUnit,
+    double? c2sQuantity,
+    String? c2sUnit,
+    String? c2sDate,
+    double? totalPriceRiel,
+    double? totalPriceDollar,
+    String? remark,
+    List<SubDistribution>? subDistributions,
+  }) async {
+    final response = await _client.patch(
+      '${ApiConstants.kitchenStockInEndpoint}/$id',
+      data: {
+        if (quantity != null) 'quantity': quantity,
+        if (stockInUnit != null) 'stockInUnit': stockInUnit,
+        if (c2sQuantity != null) 'c2sQuantity': c2sQuantity,
+        if (c2sUnit != null) 'c2sUnit': c2sUnit,
+        if (c2sDate != null) 'c2sDate': c2sDate,
+        if (totalPriceRiel != null) 'totalPriceRiel': totalPriceRiel,
+        if (totalPriceDollar != null) 'totalPriceDollar': totalPriceDollar,
+        if (remark != null) 'remark': remark,
+        if (subDistributions != null)
+          'subDistributions': subDistributions.map((s) => s.toJson()).toList(),
+      },
+    );
+    return KitchenStockIn.fromJson(Map<String, dynamic>.from(response.data));
   }
 }
 
@@ -222,6 +259,7 @@ class KitchenSheetNotifier extends StateNotifier<KitchenSheetState> {
           minimumStock: row.minimumStock,
           openingStock: field == 'openingStock' ? value : row.openingStock,
           purchased: field == 'purchased' ? value : row.purchased,
+          c2s: field == 'c2s' ? value : row.c2s,
           used: field == 'used' ? value : row.used,
           waste: field == 'waste' ? value : row.waste,
           remarks: row.remarks,
@@ -383,8 +421,11 @@ class KitchenStockInNotifier extends StateNotifier<KitchenStockInState> {
     required double quantity,
     required double c2sQuantity,
     required String c2sUnit,
+    String? c2sDate,
     double unitPriceRiel = 0,
     double unitPriceDollar = 0,
+    double totalPriceRiel = 0,
+    double totalPriceDollar = 0,
     String remark = '',
     List<SubDistribution>? subDistributions,
   }) async {
@@ -395,8 +436,11 @@ class KitchenStockInNotifier extends StateNotifier<KitchenStockInState> {
       quantity: quantity,
       c2sQuantity: c2sQuantity,
       c2sUnit: c2sUnit,
+      c2sDate: c2sDate,
       unitPriceRiel: unitPriceRiel,
       unitPriceDollar: unitPriceDollar,
+      totalPriceRiel: totalPriceRiel,
+      totalPriceDollar: totalPriceDollar,
       remark: remark,
       subDistributions: subDistributions,
     );
@@ -405,6 +449,33 @@ class KitchenStockInNotifier extends StateNotifier<KitchenStockInState> {
 
   Future<void> deleteStockIn(String id) async {
     await _service.deleteStockIn(id);
+    if (_currentDate.isNotEmpty) await loadStockIns(_currentDate);
+  }
+
+  Future<void> updateStockIn({
+    required String id,
+    double? quantity,
+    String? stockInUnit,
+    double? c2sQuantity,
+    String? c2sUnit,
+    String? c2sDate,
+    double? totalPriceRiel,
+    double? totalPriceDollar,
+    String? remark,
+    List<SubDistribution>? subDistributions,
+  }) async {
+    await _service.updateStockIn(
+      id: id,
+      quantity: quantity,
+      stockInUnit: stockInUnit,
+      c2sQuantity: c2sQuantity,
+      c2sUnit: c2sUnit,
+      c2sDate: c2sDate,
+      totalPriceRiel: totalPriceRiel,
+      totalPriceDollar: totalPriceDollar,
+      remark: remark,
+      subDistributions: subDistributions,
+    );
     if (_currentDate.isNotEmpty) await loadStockIns(_currentDate);
   }
 }

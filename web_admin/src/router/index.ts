@@ -6,6 +6,7 @@ import SettingsView from '../views/SettingsView.vue'
 import SubscriptionsView from '../views/SubscriptionsView.vue'
 import ShopsView from '../views/ShopsView.vue'
 import ManagersView from '../views/ManagersView.vue'
+import AttendanceView from '../views/AttendanceView.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -35,6 +36,11 @@ const router = createRouter({
           path: 'managers',
           name: 'managers',
           component: ManagersView
+        },
+        {
+          path: 'attendance',
+          name: 'attendance',
+          component: AttendanceView
         },
         {
          

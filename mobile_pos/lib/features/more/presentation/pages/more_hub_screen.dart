@@ -41,6 +41,13 @@ class MoreHubScreen extends ConsumerWidget {
           color: AppTheme.success,
         ),
         _MoreItem(
+          icon: Icons.event_busy_rounded,
+          title: context.tr('Day Off Calendar'),
+          subtitle: context.tr('Set and view staff day off calendar dates'),
+          route: AppRoutePaths.dayOffSchedule,
+          color: Colors.deepOrange,
+        ),
+        _MoreItem(
           icon: Icons.payments_outlined,
           title: l10n.payrollSummary,
           subtitle: l10n.payrollSummarySubtitle,
@@ -85,6 +92,13 @@ class MoreHubScreen extends ConsumerWidget {
           route: AppRoutePaths.attendance,
           color: AppTheme.success,
         ),
+        _MoreItem(
+          icon: Icons.event_busy_rounded,
+          title: context.tr('Day Off Calendar'),
+          subtitle: context.tr('Manage staff day off dates'),
+          route: AppRoutePaths.dayOffSchedule,
+          color: Colors.deepOrange,
+        ),
       ]);
     } else {
       // Employee / Staff
@@ -95,6 +109,13 @@ class MoreHubScreen extends ConsumerWidget {
           subtitle: l10n.myAttendanceSubtitle,
           route: AppRoutePaths.attendance,
           color: AppTheme.success,
+        ),
+        _MoreItem(
+          icon: Icons.event_busy_rounded,
+          title: context.tr('My Day Off Calendar'),
+          subtitle: context.tr('View your day off calendar dates'),
+          route: AppRoutePaths.dayOffSchedule,
+          color: Colors.deepOrange,
         ),
         _MoreItem(
           icon: Icons.payments_outlined,

@@ -20,6 +20,8 @@ class EmployeeModel {
     this.shiftStartTime,
     this.shiftEndTime,
     this.shiftGracePeriodMinutes,
+    this.daysOff = const [],
+    this.specificDatesOff = const [],
   });
 
   factory EmployeeModel.fromJson(Map<String, dynamic> json) {
@@ -47,6 +49,8 @@ class EmployeeModel {
       shiftStartTime: shiftMap?['startTime'] as String?,
       shiftEndTime: shiftMap?['endTime'] as String?,
       shiftGracePeriodMinutes: shiftMap?['gracePeriodMinutes'] as int?,
+      daysOff: (json['daysOff'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      specificDatesOff: (json['specificDatesOff'] as List?)?.map((e) => e.toString()).toList() ?? const [],
     );
   }
 
@@ -67,6 +71,8 @@ class EmployeeModel {
   final String? shiftStartTime;
   final String? shiftEndTime;
   final int? shiftGracePeriodMinutes;
+  final List<String> daysOff;
+  final List<String> specificDatesOff;
 
   Employee toEntity() {
     return Employee(
@@ -87,6 +93,8 @@ class EmployeeModel {
       shiftStartTime: shiftStartTime,
       shiftEndTime: shiftEndTime,
       shiftGracePeriodMinutes: shiftGracePeriodMinutes,
+      daysOff: daysOff,
+      specificDatesOff: specificDatesOff,
     );
   }
 
@@ -102,6 +110,8 @@ class EmployeeModel {
       'isActive': isActive,
       'hireDate': hireDate?.toIso8601String(),
       'shiftId': shiftId,
+      'daysOff': daysOff,
+      'specificDatesOff': specificDatesOff,
     };
   }
 }

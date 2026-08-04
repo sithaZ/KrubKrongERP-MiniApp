@@ -62,8 +62,9 @@ export class EmployeesService {
 
   private buildAccessFilter(currentUser: RequestUser) {
     const normalizedRole = this.getNormalizedRole(currentUser);
+    const userRoleUpper = currentUser.role?.toUpperCase();
 
-    if (normalizedRole === Role.MANAGER) {
+    if (userRoleUpper === 'OWNER' || userRoleUpper === 'ADMIN' || normalizedRole === Role.MANAGER) {
       const shopId = this.getScopedShopId(currentUser);
 
       if (shopId) {
@@ -72,9 +73,7 @@ export class EmployeesService {
         };
       }
 
-      return {
-        _id: { $exists: false },
-      };
+      return {};
     }
 
     return {
@@ -84,17 +83,12 @@ export class EmployeesService {
 
   private assertEmployeeAccess(employee: Employee, currentUser: RequestUser) {
     const normalizedRole = this.getNormalizedRole(currentUser);
+    const userRoleUpper = currentUser.role?.toUpperCase();
 
-    if (normalizedRole === Role.MANAGER) {
+    if (userRoleUpper === 'OWNER' || userRoleUpper === 'ADMIN' || normalizedRole === Role.MANAGER) {
       const shopId = this.getScopedShopId(currentUser);
 
-      if (!shopId) {
-        throw new ForbiddenException(
-          'Manager must be assigned to a shop before accessing employees',
-        );
-      }
-
-      if (employee.companyId?.toString() !== shopId) {
+      if (shopId && employee.companyId?.toString() !== shopId) {
         throw new ForbiddenException(
           'You cannot access another shop employee record',
         );
@@ -197,13 +191,15 @@ export class EmployeesService {
 
   async create(createEmployeeDto: CreateEmployeeDto, currentUser: RequestUser) {
     const normalizedRole = this.getNormalizedRole(currentUser);
+    const userRoleUpper = currentUser.role?.toUpperCase();
 
-    if (normalizedRole !== Role.MANAGER) {
-      throw new ForbiddenException('Only managers can create employees');
+    if (userRoleUpper !== 'OWNER' && userRoleUpper !== 'ADMIN' && normalizedRole !== Role.MANAGER) {
+      throw new ForbiddenException('Only owners, admins, and managers can create employees');
     }
 
     const requestedShopId = createEmployeeDto.shopId || createEmployeeDto.companyId;
     const currentShopId = this.getScopedShopId(currentUser);
+    const effectiveShopId = requestedShopId || currentShopId;
 
     if (requestedShopId && currentShopId && requestedShopId !== currentShopId) {
       throw new ForbiddenException(
@@ -211,8 +207,14 @@ export class EmployeesService {
       );
     }
 
+    if (!effectiveShopId) {
+      throw new ForbiddenException(
+        'Manager or Owner must select or be assigned to a shop before creating employees',
+      );
+    }
+
     const normalizedEmail = this.normalizeEmail(createEmployeeDto.email);
-    const companyId = this.getManagerShopObjectId(currentUser);
+    const companyId = new Types.ObjectId(effectiveShopId);
 
     const existingEmployeeEmail = await this.employeeModel.findOne({
       email: normalizedEmail,
@@ -349,13 +351,10 @@ export class EmployeesService {
 
   async update(id: string, updateEmployeeDto: UpdateEmployeeDto, currentUser: RequestUser) {
     const normalizedRole = this.getNormalizedRole(currentUser);
+    const userRoleUpper = currentUser.role?.toUpperCase();
 
-    if (normalizedRole === Role.ADMIN) {
-      throw new ForbiddenException('ADMIN cannot manage employee records');
-    }
-
-    if (normalizedRole !== Role.MANAGER) {
-      throw new ForbiddenException('Only managers can update employee records');
+    if (userRoleUpper !== 'OWNER' && userRoleUpper !== 'ADMIN' && normalizedRole !== Role.MANAGER) {
+      throw new ForbiddenException('Only owners, admins, and managers can update employee records');
     }
 
     if (updateEmployeeDto.employeeCode) {
@@ -403,10 +402,19 @@ export class EmployeesService {
     const updatePayload: any = { ...updateEmployeeDto };
     delete updatePayload.userId;
     delete updatePayload.shopId;
-    updatePayload.companyId = this.getManagerShopObjectId(currentUser);
+    
+    if (currentShopId) {
+      updatePayload.companyId = new Types.ObjectId(currentShopId);
+    } else if (currentEmployee.companyId) {
+      updatePayload.companyId = currentEmployee.companyId;
+    }
 
     if (updateEmployeeDto.hireDate) {
       updatePayload.hireDate = new Date(updateEmployeeDto.hireDate);
+    }
+
+    if (updateEmployeeDto.shiftId) {
+      updatePayload.shiftId = new Types.ObjectId(updateEmployeeDto.shiftId);
     }
 
     if (currentEmployee.userId) {

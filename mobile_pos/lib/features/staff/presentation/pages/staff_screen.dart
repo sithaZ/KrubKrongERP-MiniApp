@@ -8,6 +8,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/common_widgets.dart';
 import '../../../../app/router/route_paths.dart';
 import '../providers/staff_provider.dart';
+import 'day_off_schedule_screen.dart';
 import '../../../attendance/presentation/providers/attendance_provider.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../domain/entities/employee.dart';
@@ -190,10 +191,55 @@ class _EmployeeCard extends StatelessWidget {
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
-                          '${employee.shiftName} (${employee.shiftStartTime} - ${employee.shiftEndTime})',
+                          '${employee.shiftName} (${employee.shiftStartTime ?? ''} - ${employee.shiftEndTime ?? ''})',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary,
                             fontWeight: FontWeight.w500,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (employee.specificDatesOff.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.event_busy_rounded,
+                        size: 12,
+                        color: Colors.deepOrange,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          '${context.tr('Off Dates')}: ${employee.specificDatesOff.length} (${employee.specificDatesOff.take(2).join(', ')}${employee.specificDatesOff.length > 2 ? '...' : ''})',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: Colors.deepOrange,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (employee.hireDate != null) ...[
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.calendar_today_rounded,
+                        size: 12,
+                        color: isDark ? AppTheme.darkTextDisabled : AppTheme.lightTextDisabled,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          '${context.tr('Hired')}: ${DateFormat('MMM d, yyyy').format(employee.hireDate!)}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -211,6 +257,8 @@ class _EmployeeCard extends StatelessWidget {
               final authState = ref.watch(authProvider);
               final user = authState.user;
               final isOwnerOrAdmin = user?.isOwnerOrAdmin ?? false;
+              final isManager = user?.isManager ?? false;
+              final canManage = isOwnerOrAdmin || isManager;
 
               return PopupMenuButton<String>(
                 icon: Icon(
@@ -223,6 +271,11 @@ class _EmployeeCard extends StatelessWidget {
                     showDialog(
                       context: context,
                       builder: (context) => EditStaffDialog(employee: employee),
+                    );
+                  } else if (value == 'set_day_off') {
+                    showDialog(
+                      context: context,
+                      builder: (context) => SetDayOffDialog(employee: employee is Employee ? employee : null),
                     );
                   } else if (value == 'edit_attendance') {
                     showDialog(
@@ -244,6 +297,17 @@ class _EmployeeCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (canManage)
+                    PopupMenuItem(
+                      value: 'set_day_off',
+                      child: Row(
+                        children: [
+                          Icon(Icons.event_busy_rounded, size: 18, color: Colors.deepOrange),
+                          SizedBox(width: 8),
+                          Text(context.tr('Set Day Off')),
+                        ],
+                      ),
+                    ),
                   if (isOwnerOrAdmin)
                     PopupMenuItem(
                       value: 'edit_attendance',
@@ -397,12 +461,18 @@ class _EditStaffDialogState extends ConsumerState<EditStaffDialog> {
       final shiftsList = await service.getAllShifts();
       setState(() {
         _shifts = shiftsList;
-        if (_selectedShiftId != null) {
-          final sel = _shifts.firstWhere(
-            (s) => s['_id'] == _selectedShiftId,
-            orElse: () => null,
-          );
+        if (_shifts.isNotEmpty) {
+          dynamic sel;
+          if (_selectedShiftId != null) {
+            sel = _shifts.firstWhere(
+              (s) => (s['_id'] ?? s['id'])?.toString() == _selectedShiftId?.toString(),
+              orElse: () => _shifts.first,
+            );
+          } else {
+            sel = _shifts.first;
+          }
           if (sel != null) {
+            _selectedShiftId = (sel['_id'] ?? sel['id'])?.toString();
             _startTime = sel['startTime'] ?? '08:00';
             _endTime = sel['endTime'] ?? '17:00';
           }
@@ -436,23 +506,28 @@ class _EditStaffDialogState extends ConsumerState<EditStaffDialog> {
       String? finalShiftId = _selectedShiftId;
 
       try {
-        if (_selectedShiftId != null) {
-          final selectedShift = _shifts.firstWhere((s) => s['_id'] == _selectedShiftId);
-          final defaultStart = selectedShift['startTime'] ?? '00:00';
-          final defaultEnd = selectedShift['endTime'] ?? '00:00';
+        if (_selectedShiftId != null && _shifts.isNotEmpty) {
+          final selectedShift = _shifts.firstWhere(
+            (s) => (s['_id'] ?? s['id'])?.toString() == _selectedShiftId?.toString(),
+            orElse: () => null,
+          );
+          if (selectedShift != null) {
+            final defaultStart = selectedShift['startTime'] ?? '00:00';
+            final defaultEnd = selectedShift['endTime'] ?? '00:00';
 
-          if (defaultStart != _startTime || defaultEnd != _endTime) {
-            // Shift timings differ from the default shift settings, create a custom shift
-            final service = ref.read(attendanceServiceProvider);
-            final newShift = await service.createShift({
-              'shiftName': '${selectedShift['shiftName'] ?? 'Shift'} (Custom)',
-              'startTime': _startTime,
-              'endTime': _endTime,
-              'gracePeriodMinutes': selectedShift['gracePeriodMinutes'] ?? 15,
-              'breakMinutes': selectedShift['breakMinutes'] ?? 60,
-              'isActive': false, // Hide from standard shift list
-            });
-            finalShiftId = newShift['_id'] ?? newShift['id'];
+            if (defaultStart != _startTime || defaultEnd != _endTime) {
+              // Shift timings differ from the default shift settings, create a custom shift
+              final service = ref.read(attendanceServiceProvider);
+              final newShift = await service.createShift({
+                'shiftName': '${selectedShift['shiftName'] ?? 'Shift'} (Custom)',
+                'startTime': _startTime,
+                'endTime': _endTime,
+                'gracePeriodMinutes': selectedShift['gracePeriodMinutes'] ?? 15,
+                'breakMinutes': selectedShift['breakMinutes'] ?? 60,
+                'isActive': false, // Hide from standard shift list
+              });
+              finalShiftId = (newShift['_id'] ?? newShift['id'])?.toString() ?? _selectedShiftId;
+            }
           }
         }
       } catch (e) {
@@ -743,12 +818,16 @@ class _EditStaffDialogState extends ConsumerState<EditStaffDialog> {
                               prefixIcon: Icon(Icons.schedule),
                               border: OutlineInputBorder(),
                             ),
-                            items: _shifts.where((s) => s['isActive'] == true || s['_id'] == _selectedShiftId).map((s) {
+                            items: _shifts.where((s) {
+                              final sId = (s['_id'] ?? s['id'])?.toString();
+                              return s['isActive'] == true || sId == _selectedShiftId;
+                            }).map((s) {
+                              final sId = (s['_id'] ?? s['id'])?.toString();
                               final name = s['shiftName'] ?? 'Shift';
                               final start = s['startTime'] ?? '00:00';
                               final end = s['endTime'] ?? '00:00';
                               return DropdownMenuItem<String>(
-                                value: s['_id'],
+                                value: sId,
                                 child: Text('$name ($start - $end)'),
                               );
                             }).toList(),
@@ -756,9 +835,14 @@ class _EditStaffDialogState extends ConsumerState<EditStaffDialog> {
                               setState(() {
                                 _selectedShiftId = v;
                                 if (v != null) {
-                                  final sel = _shifts.firstWhere((s) => s['_id'] == v);
-                                  _startTime = sel['startTime'] ?? '08:00';
-                                  _endTime = sel['endTime'] ?? '17:00';
+                                  final sel = _shifts.firstWhere(
+                                    (s) => (s['_id'] ?? s['id'])?.toString() == v,
+                                    orElse: () => null,
+                                  );
+                                  if (sel != null) {
+                                    _startTime = sel['startTime'] ?? '08:00';
+                                    _endTime = sel['endTime'] ?? '17:00';
+                                  }
                                 }
                               });
                             },
@@ -919,17 +1003,50 @@ class _ManualAttendanceEditDialogState extends ConsumerState<ManualAttendanceEdi
   bool _saving = false;
   Map<String, dynamic>? _existingRecord;
 
-  late TextEditingController _checkInController;
-  late TextEditingController _checkOutController;
+  // Use TimeOfDay for unambiguous AM/PM selection
+  TimeOfDay? _checkInTime;
+  TimeOfDay? _checkOutTime;
+  // For night shifts: checkout time is on the NEXT calendar day (e.g. 17:00–01:00)
+  bool _checkOutNextDay = false;
+
   late TextEditingController _noteController;
   String _selectedStatus = 'PRESENT';
+
+  /// Format a TimeOfDay as 12h AM/PM string for display
+  String _formatTime12h(TimeOfDay t) {
+    final hour = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+    final minute = t.minute.toString().padLeft(2, '0');
+    final period = t.period == DayPeriod.am ? 'AM' : 'PM';
+    return '$hour:$minute $period';
+  }
+
+  /// Format a TimeOfDay as HH:mm (24h) for ISO string construction
+  String _formatTime24h(TimeOfDay t) {
+    return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _pickCheckInTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _checkInTime ?? const TimeOfDay(hour: 8, minute: 0),
+      helpText: 'Select Check-In Time',
+    );
+    if (picked != null) setState(() => _checkInTime = picked);
+  }
+
+  Future<void> _pickCheckOutTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _checkOutTime ?? const TimeOfDay(hour: 17, minute: 0),
+      helpText: 'Select Check-Out Time',
+    );
+    if (picked != null) setState(() => _checkOutTime = picked);
+  }
 
   @override
   void initState() {
     super.initState();
     _selectedDate = DateTime.now();
-    _checkInController = TextEditingController();
-    _checkOutController = TextEditingController();
     _noteController = TextEditingController();
     
     // Fetch initial record for today
@@ -940,8 +1057,6 @@ class _ManualAttendanceEditDialogState extends ConsumerState<ManualAttendanceEdi
 
   @override
   void dispose() {
-    _checkInController.dispose();
-    _checkOutController.dispose();
     _noteController.dispose();
     super.dispose();
   }
@@ -966,24 +1081,33 @@ class _ManualAttendanceEditDialogState extends ConsumerState<ManualAttendanceEdi
 
             DateTime? inTime;
             if (record['checkInTime'] != null) {
-              inTime = DateTime.parse(record['checkInTime']);
+              inTime = DateTime.parse(record['checkInTime']).toLocal();
             } else if (record['checkIn'] != null) {
-              inTime = DateTime.parse(record['checkIn']);
+              inTime = DateTime.parse(record['checkIn']).toLocal();
             }
-            _checkInController.text = inTime != null ? DateFormat('HH:mm').format(inTime) : '';
+            _checkInTime = inTime != null ? TimeOfDay(hour: inTime.hour, minute: inTime.minute) : null;
 
             DateTime? outTime;
             if (record['checkOutTime'] != null) {
-              outTime = DateTime.parse(record['checkOutTime']);
+              outTime = DateTime.parse(record['checkOutTime']).toLocal();
             } else if (record['checkOut'] != null) {
-              outTime = DateTime.parse(record['checkOut']);
+              outTime = DateTime.parse(record['checkOut']).toLocal();
             }
-            _checkOutController.text = outTime != null ? DateFormat('HH:mm').format(outTime) : '';
+            _checkOutTime = outTime != null ? TimeOfDay(hour: outTime.hour, minute: outTime.minute) : null;
+
+            // Auto-detect next-day checkout: if outTime is on a different calendar day than inTime
+            if (outTime != null && inTime != null) {
+              _checkOutNextDay = outTime.day != inTime.day ||
+                  (outTime.hour < inTime.hour && outTime.hour < 12);
+            } else {
+              _checkOutNextDay = false;
+            }
           } else {
             // Reset fields
             _selectedStatus = 'PRESENT';
-            _checkInController.text = '';
-            _checkOutController.text = '';
+            _checkInTime = null;
+            _checkOutTime = null;
+            _checkOutNextDay = false;
             _noteController.text = '';
           }
         });
@@ -1033,16 +1157,20 @@ class _ManualAttendanceEditDialogState extends ConsumerState<ManualAttendanceEdi
         'note': _noteController.text.trim(),
       };
 
-      if (_checkInController.text.isNotEmpty) {
-        payload['checkInTime'] = '${dateStr}T${_checkInController.text}:00.000Z';
+      if (_checkInTime != null) {
+        payload['checkInTime'] = '${dateStr}T${_formatTime24h(_checkInTime!)}:00.000+07:00';
         payload['checkIn'] = payload['checkInTime'];
       } else {
         payload['checkInTime'] = null;
         payload['checkIn'] = null;
       }
 
-      if (_checkOutController.text.isNotEmpty) {
-        payload['checkOutTime'] = '${dateStr}T${_checkOutController.text}:00.000Z';
+      if (_checkOutTime != null) {
+        // For night shifts crossing midnight, the checkout date is the next calendar day
+        final checkOutDate = _checkOutNextDay
+            ? DateFormat('yyyy-MM-dd').format(_selectedDate.add(const Duration(days: 1)))
+            : dateStr;
+        payload['checkOutTime'] = '${checkOutDate}T${_formatTime24h(_checkOutTime!)}:00.000+07:00';
         payload['checkOut'] = payload['checkOutTime'];
       } else {
         payload['checkOutTime'] = null;
@@ -1079,6 +1207,59 @@ class _ManualAttendanceEditDialogState extends ConsumerState<ManualAttendanceEdi
     }
   }
 
+  Future<void> _deleteRecord() async {
+    if (_existingRecord == null || _existingRecord!['_id'] == null) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('Confirm Removal')),
+        content: Text(ctx.tr('Are you sure you want to remove this attendance record?')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('Cancel'))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(ctx.tr('Remove')),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    setState(() => _saving = true);
+    try {
+      final service = ref.read(attendanceServiceProvider);
+      final recordId = _existingRecord!['_id'].toString();
+      await service.deleteAttendance(recordId);
+
+      ref.invalidate(attendanceRecordsProvider);
+      ref.invalidate(employeeAttendanceHistoryProvider(widget.employee.id));
+
+      if (mounted) {
+        Navigator.pop(context);
+        ModernAlert.show(
+          context,
+          title: context.tr('Removed'),
+          message: context.tr('Attendance record removed successfully.'),
+          icon: Icons.check_circle_outline,
+          iconColor: Colors.green,
+        );
+      }
+    } catch (e) {
+      final display = e is Failure ? e.message : e.toString();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${context.tr('Error')}: $display'), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -1095,9 +1276,7 @@ class _ManualAttendanceEditDialogState extends ConsumerState<ManualAttendanceEdi
           ),
         ],
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
+      content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1160,27 +1339,91 @@ class _ManualAttendanceEditDialogState extends ConsumerState<ManualAttendanceEdi
                   },
                 ),
                 const SizedBox(height: 16),
-                TextField(
-                  controller: _checkInController,
-                  decoration: InputDecoration(
-                    labelText: context.tr('Check-In Time (HH:mm)'),
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.login),
-                    hintText: context.tr('e.g. 08:30'),
+
+                // ── Check-In Time picker ──────────────────────────────────
+                InkWell(
+                  onTap: _pickCheckInTime,
+                  borderRadius: BorderRadius.circular(8),
+                  child: InputDecorator(
+                    decoration: InputDecoration(
+                      labelText: context.tr('Check-In Time'),
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.login, color: Colors.green),
+                      suffixIcon: _checkInTime != null
+                          ? IconButton(
+                              icon: const Icon(Icons.clear, size: 18),
+                              onPressed: () => setState(() => _checkInTime = null),
+                            )
+                          : null,
+                    ),
+                    child: Text(
+                      _checkInTime != null
+                          ? _formatTime12h(_checkInTime!)
+                          : context.tr('Tap to select time'),
+                      style: TextStyle(
+                        color: _checkInTime != null ? null : Colors.grey,
+                        fontWeight: _checkInTime != null ? FontWeight.w600 : FontWeight.normal,
+                      ),
+                    ),
                   ),
-                  keyboardType: TextInputType.datetime,
                 ),
                 const SizedBox(height: 16),
-                TextField(
-                  controller: _checkOutController,
-                  decoration: InputDecoration(
-                    labelText: context.tr('Check-Out Time (HH:mm)'),
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.logout),
-                    hintText: context.tr('e.g. 17:30'),
+
+                // ── Check-Out Time picker ─────────────────────────────────
+                InkWell(
+                  onTap: _pickCheckOutTime,
+                  borderRadius: BorderRadius.circular(8),
+                  child: InputDecorator(
+                    decoration: InputDecoration(
+                      labelText: context.tr('Check-Out Time'),
+                      border: const OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.logout, color: Colors.orange),
+                      suffixIcon: _checkOutTime != null
+                          ? IconButton(
+                              icon: const Icon(Icons.clear, size: 18),
+                              onPressed: () => setState(() {
+                                _checkOutTime = null;
+                                _checkOutNextDay = false;
+                              }),
+                            )
+                          : null,
+                    ),
+                    child: Text(
+                      _checkOutTime != null
+                          ? '${_formatTime12h(_checkOutTime!)}${_checkOutNextDay ? ' (+1 day)' : ''}'
+                          : context.tr('Tap to select time'),
+                      style: TextStyle(
+                        color: _checkOutTime != null ? null : Colors.grey,
+                        fontWeight: _checkOutTime != null ? FontWeight.w600 : FontWeight.normal,
+                      ),
+                    ),
                   ),
-                  keyboardType: TextInputType.datetime,
                 ),
+
+                // ── Next-day toggle (for night shifts crossing midnight) ──
+                if (_checkOutTime != null) ...[
+                  const SizedBox(height: 4),
+                  InkWell(
+                    onTap: () => setState(() => _checkOutNextDay = !_checkOutNextDay),
+                    child: Row(
+                      children: [
+                        Checkbox(
+                          value: _checkOutNextDay,
+                          onChanged: (v) => setState(() => _checkOutNextDay = v ?? false),
+                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            context.tr('Check-out is next day (night shift crosses midnight)'),
+                            style: const TextStyle(fontSize: 12, color: Colors.deepOrange),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 TextField(
                   controller: _noteController,
@@ -1206,8 +1449,13 @@ class _ManualAttendanceEditDialogState extends ConsumerState<ManualAttendanceEdi
             ],
           ),
         ),
-      ),
       actions: [
+        if (_existingRecord != null)
+          TextButton(
+            onPressed: _fetchingRecord || _saving ? null : _deleteRecord,
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: Text(context.tr('Remove')),
+          ),
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: Text(context.tr('Cancel')),

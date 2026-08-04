@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -189,8 +190,14 @@ export class AttendanceController {
   }
 
   @Patch(':id')
-  @Roles(Role.OWNER, Role.ADMIN)
+  @Roles(Role.OWNER, Role.ADMIN, Role.MANAGER)
   update(@Param('id') id: string, @Body() dto: UpdateAttendanceDto, @Request() req: any) {
     return this.attendanceService.update(id, dto, req.user);
+  }
+
+  @Delete(':id')
+  @Roles(Role.OWNER, Role.ADMIN, Role.MANAGER)
+  remove(@Param('id') id: string, @Request() req: any) {
+    return this.attendanceService.remove(id, req.user);
   }
 }

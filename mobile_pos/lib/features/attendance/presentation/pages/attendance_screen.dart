@@ -253,96 +253,155 @@ class _StaffAttendanceViewState extends ConsumerState<StaffAttendanceView> {
   }
 
   Widget _buildLiveShiftStatus(
-      Employee employee, ThemeData theme, bool isDark) {
+      Employee employee, List<dynamic> history, ThemeData theme, bool isDark) {
     if (employee.shiftStartTime == null) return const SizedBox.shrink();
 
     final now = DateTime.now();
 
     try {
-      final parts = employee.shiftStartTime!.split(':');
-      if (parts.length == 2) {
-        final shiftStartHour = int.parse(parts[0]);
-        final shiftStartMin = int.parse(parts[1]);
-
-        final grace = employee.shiftGracePeriodMinutes ?? 15;
-
-        final shiftStart = DateTime(
-            now.year, now.month, now.day, shiftStartHour, shiftStartMin);
-        final graceLimit = shiftStart.add(Duration(minutes: grace));
-
-        final isLate = now.isAfter(graceLimit);
-
-        return Container(
-          margin: const EdgeInsets.only(top: 14, bottom: 6),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-                color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.schedule_rounded,
-                      color: AppTheme.primary, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '${context.tr('Your Shift:')} ${employee.shiftName ?? context.tr('Standard')}',
-                      style: theme.textTheme.bodyMedium
-                          ?.copyWith(fontWeight: FontWeight.bold),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${employee.shiftStartTime} - ${employee.shiftEndTime}',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: isDark
-                          ? AppTheme.darkTextSecondary
-                          : AppTheme.lightTextSecondary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-              const Divider(height: 20),
-              Row(
-                children: [
-                  Text(
-                    context.tr('Current Lateness Status:'),
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                  const Spacer(),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: isLate
-                          ? Colors.orange.withOpacity(0.12)
-                          : Colors.green.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      isLate
-                          ? context.tr('LATE (Check-in now)')
-                          : context.tr('ON-TIME'),
-                      style: TextStyle(
-                        color: isLate ? Colors.orange : Colors.green,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
+      Map<String, dynamic>? todayRecord;
+      for (final item in history) {
+        if (item is Map<String, dynamic> && item['checkIn'] != null) {
+          final checkInDate = DateTime.parse(item['checkIn'].toString()).toLocal();
+          final isSameDay = checkInDate.year == now.year &&
+              checkInDate.month == now.month &&
+              checkInDate.day == now.day;
+          final isOpenShift = item['checkOut'] == null;
+          if (isSameDay || isOpenShift) {
+            todayRecord = item;
+            break;
+          }
+        }
       }
+
+      String statusLabel = '';
+      Color statusColor = Colors.green;
+      String detailText = '';
+
+      if (todayRecord != null) {
+        final hasCheckOut = todayRecord['checkOut'] != null;
+        final recordStatus = (todayRecord['attendanceStatus'] ?? todayRecord['status'] ?? 'PRESENT')
+            .toString()
+            .toUpperCase();
+        final checkInTime = DateTime.parse(todayRecord['checkIn'].toString()).toLocal();
+
+        if (hasCheckOut) {
+          final checkOutTime = DateTime.parse(todayRecord['checkOut'].toString()).toLocal();
+          statusLabel = context.tr('SHIFT COMPLETED');
+          statusColor = Colors.blue;
+          detailText = '${context.tr('Checked out at')} ${DateFormat('hh:mm a').format(checkOutTime)}';
+        } else {
+          final isLateRecord = recordStatus == 'LATE';
+          statusLabel = isLateRecord ? context.tr('CLOCKED IN (LATE)') : context.tr('CLOCKED IN (ON-TIME)');
+          statusColor = isLateRecord ? Colors.orange : Colors.green;
+          detailText = '${context.tr('Clocked in at')} ${DateFormat('hh:mm a').format(checkInTime)}';
+        }
+      } else if (employee.specificDatesOff.contains(DateFormat('yyyy-MM-dd').format(now))) {
+        statusLabel = context.tr('DAY OFF');
+        statusColor = Colors.deepOrange;
+        detailText = context.tr('Today is your scheduled day off. No attendance required.');
+      } else {
+        final parts = employee.shiftStartTime!.split(':');
+        if (parts.length == 2) {
+          final shiftStartHour = int.parse(parts[0]);
+          final shiftStartMin = int.parse(parts[1]);
+          final grace = employee.shiftGracePeriodMinutes ?? 15;
+
+          final shiftStart = DateTime(
+              now.year, now.month, now.day, shiftStartHour, shiftStartMin);
+          final graceLimit = shiftStart.add(Duration(minutes: grace));
+
+          final isLate = now.isAfter(graceLimit);
+          statusLabel = isLate ? context.tr('LATE (Check-in now)') : context.tr('ON-TIME (Ready)');
+          statusColor = isLate ? Colors.orange : Colors.green;
+          detailText = isLate
+              ? context.tr('Shift started past grace period')
+              : context.tr('Ready to clock in for your shift');
+        }
+      }
+
+      return Container(
+        margin: const EdgeInsets.only(top: 14, bottom: 6),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+              color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.schedule_rounded,
+                    color: AppTheme.primary, size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${context.tr('Your Shift:')} ${employee.shiftName ?? context.tr('Standard')}',
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${employee.shiftStartTime} - ${employee.shiftEndTime}',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: isDark
+                        ? AppTheme.darkTextSecondary
+                        : AppTheme.lightTextSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 20),
+            Row(
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.tr('Current Status:'),
+                      style: const TextStyle(fontSize: 11, color: Colors.grey),
+                    ),
+                    if (detailText.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        detailText,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white70 : Colors.black87,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const Spacer(),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: statusColor.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    statusLabel,
+                    style: TextStyle(
+                      color: statusColor,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
     } catch (e) {
       debugPrint('Error parsing live shift status: $e');
     }
@@ -379,7 +438,8 @@ class _StaffAttendanceViewState extends ConsumerState<StaffAttendanceView> {
                         e.id == authState.user?.id,
                     orElse: () => employees.first,
                   );
-                  return _buildLiveShiftStatus(employee, Theme.of(context),
+                  final history = historyAsync.asData?.value ?? [];
+                  return _buildLiveShiftStatus(employee, history, Theme.of(context),
                       Theme.of(context).brightness == Brightness.dark);
                 },
                 loading: () => const SizedBox.shrink(),
@@ -482,92 +542,111 @@ class _StaffAttendanceViewState extends ConsumerState<StaffAttendanceView> {
                       physics: const AlwaysScrollableScrollPhysics(),
                       itemBuilder: (context, index) {
                         final record = history[index];
-                        final checkIn = DateTime.parse(record['checkIn']);
+                        final checkIn = DateTime.parse(record['checkIn']).toLocal();
                         final checkOut = record['checkOut'] != null
-                            ? DateTime.parse(record['checkOut'])
+                            ? DateTime.parse(record['checkOut']).toLocal()
                             : null;
 
                         return Card(
                           margin: const EdgeInsets.only(bottom: 8),
-                          child: ListTile(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: InkWell(
                             onTap: () => context.push(
                                 AppRoutePaths.attendanceDetail,
                                 extra: record),
-                            leading: CircleAvatar(
-                              backgroundColor: checkOut == null
-                                  ? Colors.green.shade100
-                                  : Colors.blue.shade100,
-                              child: Icon(
-                                checkOut == null ? Icons.login : Icons.logout,
-                                color: checkOut == null
-                                    ? Colors.green
-                                    : Colors.blue,
-                              ),
-                            ),
-                            title:
-                                Text(DateFormat('EEEE, MMM d').format(checkIn)),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${context.tr('In:')} ${DateFormat('hh:mm a').format(checkIn)}' +
-                                      (checkOut != null
-                                          ? ' - ${context.tr('Out:')} ${DateFormat('hh:mm a').format(checkOut)}'
-                                          : ' - ${context.tr('Active')}'),
-                                ),
-                                if (record['staffId']?['shiftName'] !=
-                                    null) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${context.tr('Shift:')} ${record['staffId']['shiftName']} (${record['staffId']['shiftStartTime']} - ${record['staffId']['shiftEndTime']})',
-                                    style: const TextStyle(
-                                        fontSize: 11, color: Colors.grey),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            trailing: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                if (record['workedHours'] != null)
-                                  Text(
-                                      '${record['workedHours'].toStringAsFixed(1)}h',
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.bold))
-                                else
-                                  const Text('...',
-                                      style: TextStyle(color: Colors.green)),
-                                const SizedBox(height: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color:
-                                        (record['attendanceStatus'] == 'LATE' ||
-                                                record['status'] == 'late')
-                                            ? Colors.orange.withOpacity(0.12)
-                                            : Colors.green.withOpacity(0.12),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    (record['attendanceStatus'] ??
-                                            record['status'] ??
-                                            'PRESENT')
-                                        .toString()
-                                        .toUpperCase(),
-                                    style: TextStyle(
-                                      color: (record['attendanceStatus'] ==
-                                                  'LATE' ||
-                                              record['status'] == 'late')
-                                          ? Colors.orange
-                                          : Colors.green,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 9,
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Row(
+                                children: [
+                                  CircleAvatar(
+                                    backgroundColor: checkOut == null
+                                        ? Colors.green.withOpacity(0.12)
+                                        : Colors.blue.withOpacity(0.12),
+                                    child: Icon(
+                                      checkOut == null ? Icons.login : Icons.logout,
+                                      color: checkOut == null
+                                          ? Colors.green
+                                          : Colors.blue,
                                     ),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          DateFormat('EEEE, MMM d').format(checkIn),
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.bold, fontSize: 14),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '${context.tr('In:')} ${DateFormat('hh:mm a').format(checkIn)}' +
+                                              (checkOut != null
+                                                  ? ' - ${context.tr('Out:')} ${DateFormat('hh:mm a').format(checkOut)}'
+                                                  : ' - ${context.tr('Active')}'),
+                                          style: TextStyle(
+                                              fontSize: 12, color: Colors.grey.shade700),
+                                        ),
+                                        if (record['staffId']?['shiftName'] != null) ...[
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${context.tr('Shift:')} ${record['staffId']['shiftName']} (${record['staffId']['shiftStartTime']} - ${record['staffId']['shiftEndTime']})',
+                                            style: const TextStyle(
+                                                fontSize: 11, color: Colors.grey),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      if (record['workedHours'] != null)
+                                        Text(
+                                            '${record['workedHours'].toStringAsFixed(1)}h',
+                                            style: const TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold))
+                                      else
+                                        const Text('...',
+                                            style: TextStyle(color: Colors.green)),
+                                      const SizedBox(height: 4),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: (record['attendanceStatus'] == 'LATE' ||
+                                                  record['status'] == 'late')
+                                              ? Colors.orange.withOpacity(0.12)
+                                              : Colors.green.withOpacity(0.12),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          (record['attendanceStatus'] ??
+                                                  record['status'] ??
+                                                  'PRESENT')
+                                              .toString()
+                                              .toUpperCase(),
+                                          style: TextStyle(
+                                            color: (record['attendanceStatus'] == 'LATE' ||
+                                                    record['status'] == 'late')
+                                                ? Colors.orange
+                                                : Colors.green,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 9,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         );
@@ -694,44 +773,198 @@ class _RotatingQrWidgetState extends State<RotatingQrWidget> {
         ),
         if (widget.showProgress) ...[
           const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                  value: _secondsRemaining / 30.0,
-                  strokeWidth: 2.5,
-                  valueColor:
-                      const AlwaysStoppedAnimation<Color>(AppTheme.primary),
-                  backgroundColor: AppTheme.primary.withOpacity(0.15),
+          if (widget.isStatic)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.lock_outline_rounded,
+                    color: Colors.green, size: 16),
+                const SizedBox(width: 6),
+                Text(
+                  'Static QR Code (No Expiry)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: isDark
+                        ? AppTheme.darkTextPrimary
+                        : AppTheme.lightTextPrimary,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Refreshing in ${_secondsRemaining}s',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: isDark
-                      ? AppTheme.darkTextPrimary
-                      : AppTheme.lightTextPrimary,
+              ],
+            )
+          else
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    value: _secondsRemaining / 180.0,
+                    strokeWidth: 2.5,
+                    valueColor:
+                        const AlwaysStoppedAnimation<Color>(AppTheme.primary),
+                    backgroundColor: AppTheme.primary.withOpacity(0.15),
+                  ),
                 ),
-              ),
-            ],
-          ),
+                const SizedBox(width: 8),
+                Text(
+                  'Refreshing in ${_secondsRemaining}s',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: isDark
+                        ? AppTheme.darkTextPrimary
+                        : AppTheme.lightTextPrimary,
+                  ),
+                ),
+              ],
+            ),
         ],
       ],
     );
   }
 }
 
-class OwnerAttendanceView extends ConsumerWidget {
+class OwnerAttendanceView extends ConsumerStatefulWidget {
   const OwnerAttendanceView({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OwnerAttendanceView> createState() => _OwnerAttendanceViewState();
+}
+
+class _OwnerAttendanceViewState extends ConsumerState<OwnerAttendanceView> {
+  final TextEditingController _searchController = TextEditingController();
+  String _selectedStatusFilter = 'ALL';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Widget _buildMetricCard({
+    required String label,
+    required String value,
+    required IconData icon,
+    required Color color,
+    required Color bgColor,
+    required bool isDark,
+  }) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+        decoration: BoxDecoration(
+          color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.03),
+              blurRadius: 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: bgColor,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: color, size: 16),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDashboardMetrics(BuildContext context, WidgetRef ref, bool isDark) {
+    final metricsAsync = ref.watch(attendanceMetricsProvider);
+
+    return metricsAsync.when(
+      data: (metrics) {
+        final present = metrics['totalEmployeesPresentToday'] ?? 0;
+        final lateCount = metrics['totalEmployeesLateToday'] ?? 0;
+        final absent = metrics['totalEmployeesAbsentToday'] ?? 0;
+        final rate = metrics['attendanceRate'] ?? 0;
+
+        return Row(
+          children: [
+            _buildMetricCard(
+              label: context.tr('Present'),
+              value: '$present',
+              icon: Icons.check_circle_outline_rounded,
+              color: Colors.green,
+              bgColor: Colors.green.withOpacity(0.12),
+              isDark: isDark,
+            ),
+            const SizedBox(width: 6),
+            _buildMetricCard(
+              label: context.tr('Late'),
+              value: '$lateCount',
+              icon: Icons.access_time_rounded,
+              color: Colors.orange,
+              bgColor: Colors.orange.withOpacity(0.12),
+              isDark: isDark,
+            ),
+            const SizedBox(width: 6),
+            _buildMetricCard(
+              label: context.tr('Absent'),
+              value: '$absent',
+              icon: Icons.cancel_outlined,
+              color: Colors.red,
+              bgColor: Colors.red.withOpacity(0.12),
+              isDark: isDark,
+            ),
+            const SizedBox(width: 6),
+            _buildMetricCard(
+              label: context.tr('Rate'),
+              value: '$rate%',
+              icon: Icons.analytics_outlined,
+              color: Colors.blue,
+              bgColor: Colors.blue.withOpacity(0.12),
+              isDark: isDark,
+            ),
+          ],
+        );
+      },
+      loading: () => const SizedBox(
+        height: 70,
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      ),
+      error: (_, __) => const SizedBox.shrink(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final settingsAsync = ref.watch(shopSettingsProvider);
     final allRecordsAsync = ref.watch(attendanceRecordsProvider);
     final authState = ref.watch(authProvider);
@@ -751,21 +984,27 @@ class OwnerAttendanceView extends ConsumerWidget {
           onRefresh: () async {
             ref.invalidate(shopSettingsProvider);
             ref.invalidate(attendanceRecordsProvider);
+            ref.invalidate(attendanceMetricsProvider);
             await Future.wait([
               ref.read(shopSettingsProvider.future),
               ref.read(attendanceRecordsProvider.future),
+              ref.read(attendanceMetricsProvider.future),
             ]);
           },
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
-              // 1. Header/Cards Section
+              // 1. Dashboard Metrics Summary & Header Cards Section
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // Today's summary cards
+                      _buildDashboardMetrics(context, ref, isDark),
+                      const SizedBox(height: 16),
+
                       if (isManager) ...[
                         const ManagerClockInOutCard(),
                         const SizedBox(height: 16),
@@ -1058,20 +1297,88 @@ class OwnerAttendanceView extends ConsumerWidget {
                   ),
                 ),
               ),
-              // 2. Divider & Monitor Header Section
+              // 2. Filter & Monitor Header Section
               SliverToBoxAdapter(
                 child: Column(
                   children: [
-                    Divider(),
+                    const Divider(),
                     Padding(
                       padding:
-                          EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                      child: Row(
+                          const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Icon(Icons.people_outline, size: 20),
-                          SizedBox(width: 8),
-                          Text(context.tr('Staff Attendance Monitor'),
-                              style: TextStyle(fontWeight: FontWeight.bold)),
+                          Row(
+                            children: [
+                              const Icon(Icons.people_outline, size: 20),
+                              const SizedBox(width: 8),
+                              Text(
+                                context.tr('Staff Attendance Monitor'),
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          // Search Box
+                          TextField(
+                            controller: _searchController,
+                            onChanged: (_) => setState(() {}),
+                            decoration: InputDecoration(
+                              hintText: context.tr('Search employee...'),
+                              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                              suffixIcon: _searchController.text.isNotEmpty
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear_rounded, size: 18),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        setState(() {});
+                                      },
+                                    )
+                                  : null,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          // Filter Chips
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: ['ALL', 'PRESENT', 'LATE', 'ABSENT'].map((status) {
+                                final isSelected = _selectedStatusFilter == status;
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: FilterChip(
+                                    label: Text(
+                                      status == 'ALL' ? context.tr('All Statuses') : status,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                        color: isSelected
+                                            ? Colors.white
+                                            : isDark
+                                                ? AppTheme.darkTextPrimary
+                                                : AppTheme.lightTextPrimary,
+                                      ),
+                                    ),
+                                    selected: isSelected,
+                                    selectedColor: AppTheme.primary,
+                                    onSelected: (selected) {
+                                      if (selected) {
+                                        setState(() {
+                                          _selectedStatusFilter = status;
+                                        });
+                                      }
+                                    },
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -1081,106 +1388,157 @@ class OwnerAttendanceView extends ConsumerWidget {
               // 3. Monitor List View Section
               allRecordsAsync.when(
                 data: (records) {
-                  if (records.isEmpty) {
+                  // Apply local filter
+                  final query = _searchController.text.trim().toLowerCase();
+                  final filteredRecords = records.where((record) {
+                    final employeeName =
+                        (record['employeeId']?['fullName'] ?? record['staffId']?['fullName'] ?? '').toString().toLowerCase();
+                    final matchesSearch = query.isEmpty || employeeName.contains(query);
+
+                    final status = (record['attendanceStatus'] ?? record['status'] ?? 'PRESENT').toString().toUpperCase();
+                    final matchesStatus = _selectedStatusFilter == 'ALL' || status == _selectedStatusFilter;
+
+                    return matchesSearch && matchesStatus;
+                  }).toList();
+
+                  if (filteredRecords.isEmpty) {
                     return SliverToBoxAdapter(
                       child: SizedBox(
-                        height: 200,
+                        height: 180,
                         child: Center(
-                            child: Text(context.tr('No attendance records found today'))),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.filter_alt_off_outlined, size: 40, color: Colors.grey.shade400),
+                              const SizedBox(height: 8),
+                              Text(
+                                context.tr('No matching attendance records found'),
+                                style: TextStyle(color: isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     );
                   }
                   return SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     sliver: SliverList(
                       delegate: SliverChildBuilderDelegate(
                         (context, index) {
-                          final record = records[index];
-                          final checkIn = DateTime.parse(record['checkIn']);
+                          final record = filteredRecords[index];
+                          final checkIn = DateTime.parse(record['checkIn']).toLocal();
                           final checkOut = record['checkOut'] != null
-                              ? DateTime.parse(record['checkOut'])
+                              ? DateTime.parse(record['checkOut']).toLocal()
                               : null;
                           final employeeName =
-                              record['employeeId']?['fullName'] ?? 'Staff';
+                              record['employeeId']?['fullName'] ?? record['staffId']?['fullName'] ?? 'Staff';
 
                           return Card(
                             margin: const EdgeInsets.only(bottom: 8),
-                            child: ListTile(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: InkWell(
                               onTap: () => context.push(
                                   AppRoutePaths.attendanceDetail,
                                   extra: record),
-                              leading: CircleAvatar(
-                                child: Text(
-                                    employeeName.substring(0, 1).toUpperCase()),
-                              ),
-                              title: Text(employeeName),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'In: ${DateFormat('hh:mm a').format(checkIn)}' +
-                                        (checkOut != null
-                                            ? ' - Out: ${DateFormat('hh:mm a').format(checkOut)}'
-                                            : ' - On-Site'),
-                                  ),
-                                  if (record['staffId']?['shiftName'] !=
-                                      null) ...[
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Shift: ${record['staffId']['shiftName']} (${record['staffId']['shiftStartTime']} - ${record['staffId']['shiftEndTime']})',
-                                      style: const TextStyle(
-                                          fontSize: 11, color: Colors.grey),
+                              borderRadius: BorderRadius.circular(12),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Row(
+                                  children: [
+                                    CircleAvatar(
+                                      child: Text(
+                                          employeeName.isNotEmpty ? employeeName.substring(0, 1).toUpperCase() : '?'),
                                     ),
-                                  ],
-                                ],
-                              ),
-                              trailing: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(DateFormat('MMM d').format(checkIn),
-                                      style: const TextStyle(fontSize: 12)),
-                                  if (record['workedHours'] != null)
-                                    Text(
-                                        '${record['workedHours'].toStringAsFixed(1)}h',
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            color: Colors.blue)),
-                                  const SizedBox(height: 4),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: (record['attendanceStatus'] ==
-                                                  'LATE' ||
-                                              record['status'] == 'late')
-                                          ? Colors.orange.withOpacity(0.12)
-                                          : Colors.green.withOpacity(0.12),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      (record['attendanceStatus'] ??
-                                              record['status'] ??
-                                              'PRESENT')
-                                          .toString()
-                                          .toUpperCase(),
-                                      style: TextStyle(
-                                        color: (record['attendanceStatus'] ==
-                                                    'LATE' ||
-                                                record['status'] == 'late')
-                                            ? Colors.orange
-                                            : Colors.green,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 9,
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            employeeName,
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.bold, fontSize: 14),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'In: ${DateFormat('hh:mm a').format(checkIn)}' +
+                                                (checkOut != null
+                                                    ? ' - Out: ${DateFormat('hh:mm a').format(checkOut)}'
+                                                    : ' - On-Site'),
+                                            style: TextStyle(
+                                                fontSize: 12, color: Colors.grey.shade700),
+                                          ),
+                                          if (record['staffId']?['shiftName'] != null) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Shift: ${record['staffId']['shiftName']} (${record['staffId']['shiftStartTime']} - ${record['staffId']['shiftEndTime']})',
+                                              style: const TextStyle(
+                                                  fontSize: 11, color: Colors.grey),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ],
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: 8),
+                                    Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      children: [
+                                        Text(DateFormat('MMM d').format(checkIn),
+                                            style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                                        if (record['workedHours'] != null)
+                                          Text(
+                                              '${record['workedHours'].toStringAsFixed(1)}h',
+                                              style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Colors.blue)),
+                                        const SizedBox(height: 4),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: (record['attendanceStatus'] ==
+                                                        'LATE' ||
+                                                    record['status'] == 'late')
+                                                ? Colors.orange.withOpacity(0.12)
+                                                : Colors.green.withOpacity(0.12),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            (record['attendanceStatus'] ??
+                                                    record['status'] ??
+                                                    'PRESENT')
+                                                .toString()
+                                                .toUpperCase(),
+                                            style: TextStyle(
+                                              color: (record['attendanceStatus'] ==
+                                                          'LATE' ||
+                                                      record['status'] == 'late')
+                                                  ? Colors.orange
+                                                  : Colors.green,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 9,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           );
                         },
-                        childCount: records.length,
+                        childCount: filteredRecords.length,
                       ),
                     ),
                   );
@@ -1418,113 +1776,197 @@ class OwnerAttendanceView extends ConsumerWidget {
       barrierColor: Colors.black.withOpacity(0.65),
       transitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (context, anim1, anim2) {
-        return Center(
-          child: Material(
-            color: Colors.transparent,
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 5.0, sigmaY: 5.0),
-              child: ScaleTransition(
-                scale:
-                    CurvedAnimation(parent: anim1, curve: Curves.easeOutBack),
-                child: Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 32),
-                  padding: const EdgeInsets.all(28),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.2),
-                        blurRadius: 30,
-                        offset: const Offset(0, 10),
+        bool isStatic = false;
+
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return Center(
+              child: Material(
+                color: Colors.transparent,
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 5.0, sigmaY: 5.0),
+                  child: ScaleTransition(
+                    scale:
+                        CurvedAnimation(parent: anim1, curve: Curves.easeOutBack),
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 32),
+                      padding: const EdgeInsets.all(28),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(24),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.2),
+                            blurRadius: 30,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      shopName,
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.black87,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    const Text(
+                                      'Employee Clock-in Scanner',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: () => Navigator.pop(context),
+                                icon: const Icon(Icons.close_rounded,
+                                    color: Colors.black54),
+                                style: IconButton.styleFrom(
+                                  backgroundColor: Colors.grey.shade100,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
+                          // Custom Sliding Tab Selector
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade100,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
                               children: [
-                                Text(
-                                  shopName,
-                                  style: const TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.black87,
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () => setState(() => isStatic = false),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(vertical: 8),
+                                      decoration: BoxDecoration(
+                                        color: !isStatic ? Colors.white : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(8),
+                                        boxShadow: !isStatic
+                                            ? [
+                                                BoxShadow(
+                                                  color: Colors.black.withOpacity(0.05),
+                                                  blurRadius: 4,
+                                                  offset: const Offset(0, 2),
+                                                )
+                                              ]
+                                            : null,
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          'Dynamic QR',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: !isStatic ? AppTheme.primary : Colors.grey.shade600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
-                                const SizedBox(height: 2),
-                                const Text(
-                                  'Employee Clock-in Scanner',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey,
-                                    fontWeight: FontWeight.w500,
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () => setState(() => isStatic = true),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(vertical: 8),
+                                      decoration: BoxDecoration(
+                                        color: isStatic ? Colors.white : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(8),
+                                        boxShadow: isStatic
+                                            ? [
+                                                BoxShadow(
+                                                  color: Colors.black.withOpacity(0.05),
+                                                  blurRadius: 4,
+                                                  offset: const Offset(0, 2),
+                                                )
+                                              ]
+                                            : null,
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          'Static QR',
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: isStatic ? AppTheme.primary : Colors.grey.shade600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          IconButton(
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(Icons.close_rounded,
-                                color: Colors.black54),
-                            style: IconButton.styleFrom(
-                              backgroundColor: Colors.grey.shade100,
+                          const SizedBox(height: 20),
+                          Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: Colors.grey.shade100),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.02),
+                                  blurRadius: 10,
+                                ),
+                              ],
                             ),
+                            child: RotatingQrWidget(
+                              secretKey: secretKey,
+                              size: 260.0,
+                              showProgress: true,
+                              isStatic: isStatic,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          const Text(
+                            'Scan QR to Clock In',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.black87,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            isStatic
+                                ? 'This QR code does not expire and can be printed out.'
+                                : 'Place your mobile scanner close to this QR code',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey.shade600,
+                            ),
+                            textAlign: TextAlign.center,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 24),
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: Colors.grey.shade100),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.02),
-                              blurRadius: 10,
-                            ),
-                          ],
-                        ),
-                        child: RotatingQrWidget(
-                          secretKey: secretKey,
-                          size: 260.0,
-                          showProgress: true,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      const Text(
-                        'Scan QR to Clock In',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.black87,
-                          letterSpacing: 0.2,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Place your mobile scanner close to this QR code',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey.shade600,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          }
         );
       },
     );

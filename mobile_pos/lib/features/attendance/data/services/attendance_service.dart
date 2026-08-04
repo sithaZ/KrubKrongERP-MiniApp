@@ -115,11 +115,28 @@ class AttendanceService {
     }
   }
 
+  Future<Map<String, dynamic>> getDashboardMetrics() async {
+    try {
+      final response = await _client.get('/attendance/dashboard');
+      return response.data as Map<String, dynamic>;
+    } on DioException catch (e) {
+      throw ServerFailure(message: e.response?.data['message'] ?? 'Failed to get dashboard metrics');
+    }
+  }
+
   Future<void> updateAttendance(String id, Map<String, dynamic> data) async {
     try {
       await _client.patch('/attendance/$id', data: data);
     } on DioException catch (e) {
       throw ServerFailure(message: e.response?.data['message'] ?? 'Failed to update record');
+    }
+  }
+
+  Future<void> deleteAttendance(String id) async {
+    try {
+      await _client.delete('/attendance/$id');
+    } on DioException catch (e) {
+      throw ServerFailure(message: e.response?.data['message'] ?? 'Failed to delete attendance record');
     }
   }
 
@@ -193,6 +210,16 @@ class AttendanceService {
       return response.data;
     } on DioException catch (e) {
       throw ServerFailure(message: e.response?.data['message'] ?? 'Self check-in failed');
+    }
+  }
+
+  /// Get attendance detail by ID
+  Future<Map<String, dynamic>> getAttendanceById(String id) async {
+    try {
+      final response = await _client.get('/attendance/$id');
+      return response.data as Map<String, dynamic>;
+    } on DioException catch (e) {
+      throw ServerFailure(message: e.response?.data['message'] ?? 'Failed to fetch attendance details');
     }
   }
 }

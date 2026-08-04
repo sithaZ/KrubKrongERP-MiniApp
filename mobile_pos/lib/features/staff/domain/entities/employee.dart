@@ -20,6 +20,8 @@ class Employee extends Equatable {
     this.shiftStartTime,
     this.shiftEndTime,
     this.shiftGracePeriodMinutes,
+    this.daysOff = const [],
+    this.specificDatesOff = const [],
   });
 
   final String id;
@@ -39,6 +41,8 @@ class Employee extends Equatable {
   final String? shiftStartTime;
   final String? shiftEndTime;
   final int? shiftGracePeriodMinutes;
+  final List<String> daysOff; // e.g. ['Sunday', 'Monday']
+  final List<String> specificDatesOff; // e.g. ['2026-08-15']
 
   @override
   List<Object?> get props => [
@@ -59,6 +63,8 @@ class Employee extends Equatable {
         shiftStartTime,
         shiftEndTime,
         shiftGracePeriodMinutes,
+        daysOff,
+        specificDatesOff,
       ];
 
   Employee copyWith({
@@ -79,6 +85,8 @@ class Employee extends Equatable {
     String? shiftStartTime,
     String? shiftEndTime,
     int? shiftGracePeriodMinutes,
+    List<String>? daysOff,
+    List<String>? specificDatesOff,
   }) {
     return Employee(
       id: id ?? this.id,
@@ -98,6 +106,8 @@ class Employee extends Equatable {
       shiftStartTime: shiftStartTime ?? this.shiftStartTime,
       shiftEndTime: shiftEndTime ?? this.shiftEndTime,
       shiftGracePeriodMinutes: shiftGracePeriodMinutes ?? this.shiftGracePeriodMinutes,
+      daysOff: daysOff ?? this.daysOff,
+      specificDatesOff: specificDatesOff ?? this.specificDatesOff,
     );
   }
 }

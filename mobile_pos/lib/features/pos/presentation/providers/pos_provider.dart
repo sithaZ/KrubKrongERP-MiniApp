@@ -531,40 +531,40 @@ final posApiServiceProvider = Provider<PosApiService>((ref) {
 final posSearchProvider = StateProvider<String>((ref) => '');
 
 /// POS products provider
-final posProductsProvider = FutureProvider<List<Product>>((ref) async {
+final posProductsProvider = FutureProvider.autoDispose<List<Product>>((ref) async {
   return ref.watch(posApiServiceProvider).fetchProducts(
         search: ref.watch(posSearchProvider),
       );
 });
 
-final inventoryProductsProvider = FutureProvider<List<Product>>((ref) async {
+final inventoryProductsProvider = FutureProvider.autoDispose<List<Product>>((ref) async {
   return ref.watch(posApiServiceProvider).fetchInventoryProducts();
 });
 
 final productSearchProvider = StateProvider<String>((ref) => '');
 
-final allProductsProvider = FutureProvider<List<Product>>((ref) async {
+final allProductsProvider = FutureProvider.autoDispose<List<Product>>((ref) async {
   return ref.watch(posApiServiceProvider).fetchAllProducts(
         search: ref.watch(productSearchProvider),
       );
 });
 
 /// POS categories provider (mock for scaffold)
-final posCategoriesProvider = FutureProvider<List<Category>>((ref) async {
+final posCategoriesProvider = FutureProvider.autoDispose<List<Category>>((ref) async {
   // This would fetch from GraphQL in production
   return [];
 });
 
-final posOrdersProvider = FutureProvider<List<Order>>((ref) async {
+final posOrdersProvider = FutureProvider.autoDispose<List<Order>>((ref) async {
   return ref.watch(posApiServiceProvider).fetchOrders();
 });
 
-final receiptPerformanceProvider = FutureProvider<Map<String, dynamic>>((
+final receiptPerformanceProvider = FutureProvider.autoDispose<Map<String, dynamic>>((
   ref,
 ) async {
   return ref.watch(posApiServiceProvider).fetchReceiptPerformance();
 });
 
-final lowStockProductsProvider = FutureProvider<List<Product>>((ref) async {
+final lowStockProductsProvider = FutureProvider.autoDispose<List<Product>>((ref) async {
   return ref.watch(posApiServiceProvider).fetchLowStockProducts();
 });

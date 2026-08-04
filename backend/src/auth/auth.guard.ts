@@ -34,7 +34,11 @@ export class AuthGuard implements CanActivate {
         ...payload,
         sub: userId,
         userId,
-        role: normalizeRole(payload.role) || payload.role,
+        // Preserve the original role from the JWT token so service-level checks
+        // (e.g. userRole === 'OWNER') work correctly. normalizeRole() maps OWNER
+        // → MANAGER which would break those checks.
+        role: payload.role,
+        normalizedRole: normalizeRole(payload.role) || payload.role,
         companyId: payload.companyId || payload.shopId || null,
         shopId: payload.shopId || payload.companyId || null,
       };

@@ -48,6 +48,16 @@ export class CreateStockInDto {
   unitPriceDollar?: number;
 
   @IsOptional()
+  @IsNumber()
+  @Min(0)
+  totalPriceRiel?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  totalPriceDollar?: number;
+
+  @IsOptional()
   @IsString()
   remark?: string;
 
@@ -57,6 +67,10 @@ export class CreateStockInDto {
 
   @IsString()
   c2sUnit: string;
+
+  @IsOptional()
+  @IsString()
+  c2sDate?: string;
 
   @IsOptional()
   @IsArray()
@@ -86,6 +100,16 @@ export class UpdateStockInDto {
   unitPriceDollar?: number;
 
   @IsOptional()
+  @IsNumber()
+  @Min(0)
+  totalPriceRiel?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  totalPriceDollar?: number;
+
+  @IsOptional()
   @IsString()
   remark?: string;
 
@@ -97,6 +121,10 @@ export class UpdateStockInDto {
   @IsOptional()
   @IsString()
   c2sUnit?: string;
+
+  @IsOptional()
+  @IsString()
+  c2sDate?: string;
 
   @IsOptional()
   @IsArray()

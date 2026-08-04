@@ -44,20 +44,21 @@ export class AuthService {
   password: hashedPassword,
   name: registerDto.name,
   phone: registerDto.phone,
-  role: normalizeRole(registerDto.role) || Role.EMPLOYEE,
+  role: registerDto.role?.toUpperCase() || Role.EMPLOYEE,
   companyId: registerDto.companyId
     ? new Types.ObjectId(registerDto.companyId)
     : undefined,
 };
 
     const user = await this.usersService.create(userData);
-    const normalizedRole = normalizeRole(user.role) || user.role;
 
+    // Store the raw role in the JWT so identity checks (e.g. role === 'OWNER') work.
+    // normalizeRole() is only used by RolesGuard for permission grouping.
     const token = await this.jwtService.signAsync({
       sub: user._id.toString(),
       userId: user._id.toString(),
       email: user.email,
-      role: normalizedRole,
+      role: user.role,
       companyId: user.companyId ? user.companyId.toString() : null,
       shopId: user.companyId ? user.companyId.toString() : null,
     });
@@ -104,13 +105,18 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const normalizedRole = normalizeRole(user.role) || user.role;
+    // Block deactivated accounts from logging in
+    if (user.isActive === false) {
+      throw new UnauthorizedException('Your account has been deactivated. Please contact your administrator.');
+    }
 
+    // Store the raw role in the JWT so identity checks (e.g. role === 'OWNER') work.
+    // normalizeRole() is only used by RolesGuard for permission grouping.
     const token = await this.jwtService.signAsync({
       sub: user._id.toString(),
       userId: user._id.toString(),
       email: user.email,
-      role: normalizedRole,
+      role: user.role,
       companyId: user.companyId ? user.companyId.toString() : null,
       shopId: user.companyId ? user.companyId.toString() : null,
     });

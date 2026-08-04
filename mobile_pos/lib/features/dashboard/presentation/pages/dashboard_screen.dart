@@ -2,12 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/core.dart';
-import '../../../profile/presentation/widgets/profile_bottom_sheet.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
-import '../../../../app/router/route_paths.dart';
-import 'package:go_router/go_router.dart';
+import '../../domain/entities/dashboard_summary.dart';
+import '../providers/dashboard_provider.dart';
 
-/// Role-based ERP Dashboard screen
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
@@ -16,9 +14,8 @@ class DashboardScreen extends ConsumerWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final user = ref.watch(currentUserProvider);
-
-    // Identify role
-    final isStaff = user?.rawRole.toUpperCase() == 'EMPLOYEE' || user?.rawRole.toUpperCase() == 'STAFF';
+    final isStaff =
+        user?.rawRole.toUpperCase() == 'EMPLOYEE' || user?.rawRole.toUpperCase() == 'STAFF';
 
     return Scaffold(
       backgroundColor: isDark ? AppTheme.darkBg : AppTheme.lightBg,
@@ -26,105 +23,358 @@ class DashboardScreen extends ConsumerWidget {
         title: Text(context.tr('Dashboard')),
       ),
       body: isStaff
-          ? _StaffDashboard(
+          ? _StaffDashboardAsync(
               isDark: isDark,
-              theme: theme,
-              userName: user?.displayName ?? context.tr('Staff'),
+              userName: user?.displayName ?? 'Staff',
             )
-          : _ManagerDashboard(isDark: isDark, theme: theme),
+          : _ManagerDashboardAsync(isDark: isDark),
     );
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// ── MANAGER / OWNER DASHBOARD VIEW
-// ─────────────────────────────────────────────────────────────────────────────
-class _ManagerDashboard extends StatelessWidget {
-  const _ManagerDashboard({required this.isDark, required this.theme});
+class _ManagerDashboardAsync extends ConsumerWidget {
+  const _ManagerDashboardAsync({required this.isDark});
+
   final bool isDark;
-  final ThemeData theme;
 
   @override
-  Widget build(BuildContext context) {
-    final colorScheme = theme.colorScheme;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Hero Sales Card
-          _HeroSalesCard(isDark: isDark, colorScheme: colorScheme, theme: theme),
-          const SizedBox(height: 28),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final asyncValue = ref.watch(managerDashboardProvider);
 
-          // Quick Stats Row
-          SectionHeader(title: context.tr('Quick Stats')),
-          const SizedBox(height: 14),
-          _QuickStatsRow(isDark: isDark),
-          const SizedBox(height: 28),
-
-          // Live Status
-          SectionHeader(title: context.tr('Staff Attendance Summary')),
-          const SizedBox(height: 14),
-          _StaffStatusRow(isDark: isDark),
-          const SizedBox(height: 28),
-
-          // Recent Activity
-          SectionHeader(
-            title: context.tr('Recent Activity'),
-            action: TextButton(
-              onPressed: () {},
-              child: Text(context.tr('View All')),
-            ),
-          ),
-          const SizedBox(height: 8),
-          _ActivityTile(
-            icon: Icons.receipt_long_rounded,
-            iconBgColor: AppTheme.primaryContainer,
-            iconColor: AppTheme.primary,
-            title: context.tr('Order #1042'),
-            subtitle: context.tr('2 items · \$45.00'),
-            time: context.tr('Just now'),
-            isDark: isDark,
-          ),
-          const SizedBox(height: 10),
-          _ActivityTile(
-            icon: Icons.person_add_rounded,
-            iconBgColor: AppTheme.successSurface,
-            iconColor: AppTheme.success,
-            title: context.tr('Staff Check-in'),
-            subtitle: context.tr('Sok Dara arrived'),
-            time: context.tr('15m ago'),
-            isDark: isDark,
-          ),
-          const SizedBox(height: 10),
-          _ActivityTile(
-            icon: Icons.receipt_long_rounded,
-            iconBgColor: AppTheme.primaryContainer,
-            iconColor: AppTheme.primary,
-            title: context.tr('Order #1041'),
-            subtitle: context.tr('1 item · \$12.50'),
-            time: context.tr('1h ago'),
-            isDark: isDark,
-          ),
-        ],
+    return asyncValue.when(
+      data: (summary) => RefreshIndicator(
+        onRefresh: () async {
+          await ref.refresh(managerDashboardProvider.future);
+        },
+        child: _ManagerDashboard(
+          isDark: isDark,
+          summary: summary,
+        ),
+      ),
+      loading: () => const _DashboardLoadingState(),
+      error: (error, _) => _DashboardErrorState(
+        message: error.toString(),
+        onRetry: () => ref.invalidate(managerDashboardProvider),
       ),
     );
   }
 }
 
-// ── Hero Sales Card
-class _HeroSalesCard extends StatelessWidget {
-  const _HeroSalesCard({
+class _StaffDashboardAsync extends ConsumerWidget {
+  const _StaffDashboardAsync({
     required this.isDark,
-    required this.colorScheme,
-    required this.theme,
+    required this.userName,
   });
+
   final bool isDark;
-  final ColorScheme colorScheme;
-  final ThemeData theme;
+  final String userName;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final asyncValue = ref.watch(staffDashboardProvider);
+
+    return asyncValue.when(
+      data: (summary) => RefreshIndicator(
+        onRefresh: () async {
+          await ref.refresh(staffDashboardProvider.future);
+        },
+        child: _StaffDashboard(
+          isDark: isDark,
+          userName: userName,
+          summary: summary,
+        ),
+      ),
+      loading: () => const _DashboardLoadingState(),
+      error: (error, _) => _DashboardErrorState(
+        message: error.toString(),
+        onRetry: () => ref.invalidate(staffDashboardProvider),
+      ),
+    );
+  }
+}
+
+class _ManagerDashboard extends StatelessWidget {
+  const _ManagerDashboard({
+    required this.isDark,
+    required this.summary,
+  });
+
+  final bool isDark;
+  final DashboardSummary summary;
 
   @override
   Widget build(BuildContext context) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      children: [
+        _HeroSalesCard(today: summary.today),
+        const SizedBox(height: 28),
+        SectionHeader(title: context.tr('Daily Revenue')),
+        const SizedBox(height: 14),
+        _RevenueSection(
+          isDark: isDark,
+          revenue: summary.revenue,
+        ),
+        const SizedBox(height: 28),
+        SectionHeader(title: context.tr('Quick Stats')),
+        const SizedBox(height: 14),
+        _QuickStatsRow(
+          isDark: isDark,
+          stats: summary.quickStats,
+        ),
+        const SizedBox(height: 28),
+        SectionHeader(title: context.tr('Staff Attendance Summary')),
+        const SizedBox(height: 14),
+        _StaffStatusRow(attendance: summary.attendance),
+        const SizedBox(height: 28),
+        SectionHeader(
+          title: context.tr('Recent Activity'),
+          action: TextButton(
+            onPressed: () {},
+            child: Text(context.tr('Live feed')),
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (summary.recentActivities.isEmpty)
+          _EmptyStateCard(
+            isDark: isDark,
+            message: context.tr('No recent order or staff activity yet.'),
+          )
+        else
+          ...summary.recentActivities.map(
+            (activity) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _ActivityTile(
+                activity: activity,
+                isDark: isDark,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _StaffDashboard extends StatelessWidget {
+  const _StaffDashboard({
+    required this.isDark,
+    required this.userName,
+    required this.summary,
+  });
+
+  final bool isDark;
+  final String userName;
+  final StaffDashboardSummary summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cardBg = isDark ? AppTheme.darkSurface : AppTheme.lightSurface;
+    final border = isDark ? AppTheme.darkBorder : AppTheme.lightBorder;
+    final textSecondary =
+        isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary;
+
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [AppTheme.primary, Color(0xFF1E35A5)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: AppTheme.primary.withOpacity(0.2),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.tr('Welcome back,'),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: Colors.white.withOpacity(0.8),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      userName,
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        DateFormat('EEEE, MMM d, yyyy').format(DateTime.now()),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.badge_outlined,
+                  color: Colors.white,
+                  size: 32,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 28),
+        SectionHeader(title: context.tr("Today's Shift Status")),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: border),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: summary.hasCheckedIn
+                      ? AppTheme.success.withOpacity(0.08)
+                      : AppTheme.warning.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  summary.hasCheckedIn
+                      ? Icons.work_history_outlined
+                      : Icons.pending_actions_rounded,
+                  color: summary.hasCheckedIn ? AppTheme.success : AppTheme.warning,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      summary.shiftStatusLabel,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      summary.shiftDetail,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              StatusBadge(
+                label: summary.hasCheckedIn ? 'ACTIVE' : 'PENDING',
+                color: summary.hasCheckedIn ? AppTheme.success : AppTheme.warning,
+                backgroundColor: summary.hasCheckedIn
+                    ? AppTheme.successSurface
+                    : AppTheme.warningSurface,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 28),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            _StaffMetricCard(
+              isDark: isDark,
+              title: context.tr('Attendance'),
+              value: summary.presentDaysThisMonth.toStringAsFixed(1),
+              subtitle: context.tr('Present days this month'),
+              icon: Icons.calendar_today_rounded,
+              color: AppTheme.info,
+            ),
+            _StaffMetricCard(
+              isDark: isDark,
+              title: context.tr('Work Hours'),
+              value: summary.totalHoursThisMonth.toStringAsFixed(1),
+              subtitle: context.tr('Hours recorded this month'),
+              icon: Icons.schedule_rounded,
+              color: AppTheme.success,
+            ),
+            _StaffMetricCard(
+              isDark: isDark,
+              title: context.tr('Absences'),
+              value: summary.absentDaysThisMonth.toStringAsFixed(1),
+              subtitle: context.tr('Days missed this month'),
+              icon: Icons.event_busy_rounded,
+              color: AppTheme.error,
+            ),
+          ],
+        ),
+        const SizedBox(height: 28),
+        SectionHeader(title: context.tr('Recent Activity')),
+        const SizedBox(height: 12),
+        if (summary.recentActivities.isEmpty)
+          _EmptyStateCard(
+            isDark: isDark,
+            message: context.tr('No attendance activity has been recorded yet.'),
+          )
+        else
+          ...summary.recentActivities.map(
+            (activity) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _ActivityTile(
+                activity: activity,
+                isDark: isDark,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _HeroSalesCard extends StatelessWidget {
+  const _HeroSalesCard({
+    required this.today,
+  });
+
+  final TodayDashboardSnapshot today;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final currency = NumberFormat.currency(symbol: '\$');
+
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
@@ -145,41 +395,16 @@ class _HeroSalesCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                context.tr("Today's Gross Sales"),
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: Colors.white.withOpacity(0.75),
-                  letterSpacing: 0.2,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.trending_up_rounded, color: Colors.white, size: 14),
-                    const SizedBox(width: 4),
-                    Text(
-                      '+12.5%',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          Text(
+            context.tr("Today's Gross Sales"),
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: Colors.white.withOpacity(0.75),
+              letterSpacing: 0.2,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
-            '\$1,250.00',
+            currency.format(today.grossSales),
             style: theme.textTheme.displaySmall?.copyWith(
               color: Colors.white,
               fontWeight: FontWeight.w800,
@@ -192,11 +417,23 @@ class _HeroSalesCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _HeroStat(title: context.tr('Orders'), value: '24', theme: theme),
+              _HeroStat(
+                title: context.tr('Orders'),
+                value: '${today.orderCount}',
+                theme: theme,
+              ),
               Container(width: 1, height: 32, color: Colors.white24),
-              _HeroStat(title: context.tr('Avg. Value'), value: '\$52.08', theme: theme),
+              _HeroStat(
+                title: context.tr('Avg. Value'),
+                value: currency.format(today.averageOrderValue),
+                theme: theme,
+              ),
               Container(width: 1, height: 32, color: Colors.white24),
-              _HeroStat(title: context.tr('Refunds'), value: '\$0.00', theme: theme),
+              _HeroStat(
+                title: context.tr('Refunds'),
+                value: currency.format(today.refunds),
+                theme: theme,
+              ),
             ],
           ),
         ],
@@ -205,8 +442,116 @@ class _HeroSalesCard extends StatelessWidget {
   }
 }
 
+class _RevenueSection extends StatelessWidget {
+  const _RevenueSection({
+    required this.isDark,
+    required this.revenue,
+  });
+
+  final bool isDark;
+  final RevenueBreakdown revenue;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 12,
+      runSpacing: 12,
+      children: [
+        _RevenueCard(
+          isDark: isDark,
+          title: context.tr('Today'),
+          value: revenue.daily,
+          icon: Icons.today_rounded,
+          color: AppTheme.primary,
+        ),
+        _RevenueCard(
+          isDark: isDark,
+          title: context.tr('This Month'),
+          value: revenue.monthly,
+          icon: Icons.calendar_view_month_rounded,
+          color: AppTheme.info,
+        ),
+        _RevenueCard(
+          isDark: isDark,
+          title: context.tr('This Year'),
+          value: revenue.yearly,
+          icon: Icons.insights_rounded,
+          color: AppTheme.success,
+        ),
+      ],
+    );
+  }
+}
+
+class _RevenueCard extends StatelessWidget {
+  const _RevenueCard({
+    required this.isDark,
+    required this.title,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
+
+  final bool isDark;
+  final String title;
+  final double value;
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cardWidth = (MediaQuery.of(context).size.width - 52) / 2;
+
+    return Container(
+      width: cardWidth,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            title,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            NumberFormat.currency(symbol: '\$').format(value),
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _HeroStat extends StatelessWidget {
-  const _HeroStat({required this.title, required this.value, required this.theme});
+  const _HeroStat({
+    required this.title,
+    required this.value,
+    required this.theme,
+  });
+
   final String title;
   final String value;
   final ThemeData theme;
@@ -214,7 +559,6 @@ class _HeroStat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Text(
           title,
@@ -236,10 +580,14 @@ class _HeroStat extends StatelessWidget {
   }
 }
 
-// ── Quick Stats Row
 class _QuickStatsRow extends StatelessWidget {
-  const _QuickStatsRow({required this.isDark});
+  const _QuickStatsRow({
+    required this.isDark,
+    required this.stats,
+  });
+
   final bool isDark;
+  final QuickStats stats;
 
   @override
   Widget build(BuildContext context) {
@@ -249,7 +597,7 @@ class _QuickStatsRow extends StatelessWidget {
           child: _StatCard(
             icon: Icons.shopping_bag_rounded,
             label: context.tr('Products'),
-            value: '48',
+            value: '${stats.totalProducts}',
             iconColor: AppTheme.info,
             bgColor: AppTheme.infoSurface,
             isDark: isDark,
@@ -260,7 +608,7 @@ class _QuickStatsRow extends StatelessWidget {
           child: _StatCard(
             icon: Icons.people_rounded,
             label: context.tr('Staff'),
-            value: '6',
+            value: '${stats.totalStaff}',
             iconColor: AppTheme.warning,
             bgColor: AppTheme.warningSurface,
             isDark: isDark,
@@ -271,7 +619,7 @@ class _QuickStatsRow extends StatelessWidget {
           child: _StatCard(
             icon: Icons.check_circle_rounded,
             label: context.tr('Present'),
-            value: '5',
+            value: '${stats.presentStaff}',
             iconColor: AppTheme.success,
             bgColor: AppTheme.successSurface,
             isDark: isDark,
@@ -291,6 +639,7 @@ class _StatCard extends StatelessWidget {
     required this.bgColor,
     required this.isDark,
   });
+
   final IconData icon;
   final String label;
   final String value;
@@ -301,12 +650,15 @@ class _StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
       decoration: BoxDecoration(
         color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder),
+        border: Border.all(
+          color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -323,7 +675,9 @@ class _StatCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             value,
-            style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
+            style: theme.textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
           ),
           const SizedBox(height: 2),
           Text(
@@ -338,27 +692,46 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-// ── Staff Status Row
 class _StaffStatusRow extends StatelessWidget {
-  const _StaffStatusRow({required this.isDark});
-  final bool isDark;
+  const _StaffStatusRow({
+    required this.attendance,
+  });
+
+  final AttendanceSummary attendance;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
-        _StaffStatusChip(icon: Icons.check_circle_rounded, label: context.tr('5 Present'), color: AppTheme.success),
+        _StaffStatusChip(
+          icon: Icons.check_circle_rounded,
+          label: '${attendance.present} ${context.tr('Present')}',
+          color: AppTheme.success,
+        ),
         const SizedBox(width: 10),
-        _StaffStatusChip(icon: Icons.schedule_rounded, label: context.tr('1 Late'), color: AppTheme.warning),
+        _StaffStatusChip(
+          icon: Icons.schedule_rounded,
+          label: '${attendance.late} ${context.tr('Late')}',
+          color: AppTheme.warning,
+        ),
         const SizedBox(width: 10),
-        _StaffStatusChip(icon: Icons.cancel_rounded, label: context.tr('0 Absent'), color: AppTheme.error),
+        _StaffStatusChip(
+          icon: Icons.cancel_rounded,
+          label: '${attendance.absent} ${context.tr('Absent')}',
+          color: AppTheme.error,
+        ),
       ],
     );
   }
 }
 
 class _StaffStatusChip extends StatelessWidget {
-  const _StaffStatusChip({required this.icon, required this.label, required this.color});
+  const _StaffStatusChip({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
   final IconData icon;
   final String label;
   final Color color;
@@ -392,244 +765,34 @@ class _StaffStatusChip extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// ── STAFF (EMPLOYEE) DASHBOARD VIEW
-// ─────────────────────────────────────────────────────────────────────────────
-class _StaffDashboard extends StatelessWidget {
-  const _StaffDashboard({
+class _StaffMetricCard extends StatelessWidget {
+  const _StaffMetricCard({
     required this.isDark,
-    required this.theme,
-    required this.userName,
-  });
-
-  final bool isDark;
-  final ThemeData theme;
-  final String userName;
-
-  @override
-  Widget build(BuildContext context) {
-    final cardBg = isDark ? AppTheme.darkSurface : AppTheme.lightSurface;
-    final border = isDark ? AppTheme.darkBorder : AppTheme.lightBorder;
-    final textSecondary = isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Premium Greeting Card
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppTheme.primary, Color(0xFF1E35A5)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: AppTheme.primary.withOpacity(0.2),
-                  blurRadius: 18,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.tr('Welcome back,'),
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: Colors.white.withOpacity(0.8),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        userName,
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          DateFormat('EEEE, MMM d, yyyy').format(DateTime.now()),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.15),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.badge_outlined,
-                    color: Colors.white,
-                    size: 32,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 28),
-
-          // ── Today's Shift Card
-          SectionHeader(title: context.tr('Today’s Shift Status')),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: cardBg,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: border),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppTheme.success.withOpacity(0.08),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.work_history_outlined,
-                    color: AppTheme.success,
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.tr('Shift Active'),
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        context.tr('Clocked in at 08:30 AM'),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                StatusBadge(
-                  label: context.tr('ON-SITE'),
-                  color: AppTheme.success,
-                  backgroundColor: AppTheme.successSurface,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 28),
-
-          // ── Personal Metrics Row
-          Row(
-            children: [
-              Expanded(
-                child: _PersonalStatCard(
-                  title: context.tr('Attendance'),
-                  value: context.tr('22 Days'),
-                  subtitle: context.tr('Present this month'),
-                  icon: Icons.calendar_today_rounded,
-                  color: AppTheme.info,
-                  isDark: isDark,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _PersonalStatCard(
-                  title: context.tr('Est. Earnings'),
-                  value: '\$480.00',
-                  subtitle: context.tr('Payday: Jun 30'),
-                  icon: Icons.payments_outlined,
-                  color: Colors.deepPurple,
-                  isDark: isDark,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 28),
-
-          // ── Notifications/Pending Updates
-          SectionHeader(title: context.tr('Recent Notifications')),
-          const SizedBox(height: 12),
-          _ActivityTile(
-            icon: Icons.campaign_rounded,
-            iconBgColor: AppTheme.infoSurface,
-            iconColor: AppTheme.info,
-            title: context.tr('New Policy Update'),
-            subtitle: context.tr('New check-in radius updated to 50m.'),
-            time: context.tr('2h ago'),
-            isDark: isDark,
-          ),
-          const SizedBox(height: 10),
-          _ActivityTile(
-            icon: Icons.task_alt_rounded,
-            iconBgColor: AppTheme.successSurface,
-            iconColor: AppTheme.success,
-            title: context.tr('Payslip Available'),
-            subtitle: context.tr('Your payslip for May is now ready to view.'),
-            time: context.tr('1d ago'),
-            isDark: isDark,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PersonalStatCard extends StatelessWidget {
-  const _PersonalStatCard({
     required this.title,
     required this.value,
     required this.subtitle,
     required this.icon,
     required this.color,
-    required this.isDark,
   });
 
+  final bool isDark;
   final String title;
   final String value;
   final String subtitle;
   final IconData icon;
   final Color color;
-  final bool isDark;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cardBg = isDark ? AppTheme.darkSurface : AppTheme.lightSurface;
+    final cardWidth = (MediaQuery.of(context).size.width - 52) / 2;
     final border = isDark ? AppTheme.darkBorder : AppTheme.lightBorder;
-    final textSecondary = isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary;
 
     return Container(
+      width: cardWidth,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: cardBg,
+        color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: border),
       ),
@@ -642,7 +805,7 @@ class _PersonalStatCard extends StatelessWidget {
               Text(
                 title,
                 style: theme.textTheme.labelMedium?.copyWith(
-                  color: textSecondary,
+                  color: isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -660,8 +823,7 @@ class _PersonalStatCard extends StatelessWidget {
           Text(
             subtitle,
             style: theme.textTheme.bodySmall?.copyWith(
-              color: textSecondary,
-              fontSize: 10.5,
+              color: isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary,
             ),
           ),
         ],
@@ -670,34 +832,28 @@ class _PersonalStatCard extends StatelessWidget {
   }
 }
 
-// ── Activity Tile
 class _ActivityTile extends StatelessWidget {
   const _ActivityTile({
-    required this.icon,
-    required this.iconBgColor,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.time,
+    required this.activity,
     required this.isDark,
   });
-  final IconData icon;
-  final Color iconBgColor;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final String time;
+
+  final DashboardActivity activity;
   final bool isDark;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final visual = _activityVisual(activity.type);
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
         color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder),
+        border: Border.all(
+          color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+        ),
       ),
       child: Row(
         children: [
@@ -705,20 +861,25 @@ class _ActivityTile extends StatelessWidget {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: iconBgColor,
+              color: visual.background,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, color: iconColor, size: 20),
+            child: Icon(visual.icon, color: visual.color, size: 20),
           ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                Text(
+                  activity.title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 const SizedBox(height: 2),
                 Text(
-                  subtitle,
+                  activity.description,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary,
                   ),
@@ -726,14 +887,171 @@ class _ActivityTile extends StatelessWidget {
               ],
             ),
           ),
-          Text(
-            time,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: isDark ? AppTheme.darkTextDisabled : AppTheme.lightTextDisabled,
-            ),
+          const SizedBox(width: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (activity.amount != null)
+                Text(
+                  NumberFormat.currency(symbol: '\$').format(activity.amount),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              Text(
+                _relativeTime(activity.occurredAt),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: isDark ? AppTheme.darkTextDisabled : AppTheme.lightTextDisabled,
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
+}
+
+class _EmptyStateCard extends StatelessWidget {
+  const _EmptyStateCard({
+    required this.isDark,
+    required this.message,
+  });
+
+  final bool isDark;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+        ),
+      ),
+      child: Text(
+        message,
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary,
+            ),
+      ),
+    );
+  }
+}
+
+class _DashboardLoadingState extends StatelessWidget {
+  const _DashboardLoadingState();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: const [
+        SizedBox(height: 220),
+        Center(child: CircularProgressIndicator()),
+      ],
+    );
+  }
+}
+
+class _DashboardErrorState extends StatelessWidget {
+  const _DashboardErrorState({
+    required this.message,
+    required this.onRetry,
+  });
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(24),
+      children: [
+        const SizedBox(height: 120),
+        Icon(
+          Icons.error_outline_rounded,
+          size: 48,
+          color: Theme.of(context).colorScheme.error,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Unable to load dashboard',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 16),
+        Center(
+          child: ElevatedButton(
+            onPressed: onRetry,
+            child: const Text('Retry'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+_ActivityVisual _activityVisual(String type) {
+  switch (type) {
+    case 'order':
+      return const _ActivityVisual(
+        icon: Icons.receipt_long_rounded,
+        background: AppTheme.primaryContainer,
+        color: AppTheme.primary,
+      );
+    case 'check_out':
+      return const _ActivityVisual(
+        icon: Icons.logout_rounded,
+        background: AppTheme.infoSurface,
+        color: AppTheme.info,
+      );
+    default:
+      return const _ActivityVisual(
+        icon: Icons.person_add_rounded,
+        background: AppTheme.successSurface,
+        color: AppTheme.success,
+      );
+  }
+}
+
+String _relativeTime(DateTime dateTime) {
+  final diff = DateTime.now().difference(dateTime);
+  if (diff.inMinutes < 1) {
+    return 'Just now';
+  }
+  if (diff.inMinutes < 60) {
+    return '${diff.inMinutes}m ago';
+  }
+  if (diff.inHours < 24) {
+    return '${diff.inHours}h ago';
+  }
+  if (diff.inDays < 7) {
+    return '${diff.inDays}d ago';
+  }
+  return DateFormat('MMM d').format(dateTime);
+}
+
+class _ActivityVisual {
+  const _ActivityVisual({
+    required this.icon,
+    required this.background,
+    required this.color,
+  });
+
+  final IconData icon;
+  final Color background;
+  final Color color;
 }

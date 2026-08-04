@@ -41,6 +41,17 @@ export class Employee extends Document {
 
   @Prop({ type: Types.ObjectId, ref: 'Shift', required: false })
   shiftId?: Types.ObjectId;
+
+  @Prop({ required: false, trim: true })
+  customStartTime?: string;
+
+  /** Per-employee recurring weekly off days (e.g. ["Sunday", "Monday"]) */
+  @Prop({ type: [String], default: [] })
+  daysOff?: string[];
+
+  /** Specific dates off (e.g. ["2026-08-15"]) */
+  @Prop({ type: [String], default: [] })
+  specificDatesOff?: string[];
 }
 
 export const EmployeeSchema = SchemaFactory.createForClass(Employee);

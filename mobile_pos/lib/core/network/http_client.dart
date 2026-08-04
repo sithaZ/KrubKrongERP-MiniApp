@@ -73,6 +73,13 @@ class HttpClientConfig {
   Dio get client => _dio;
 
   String _sanitizeBaseUrl(String? rawBaseUrl) {
+    if (kIsWeb) {
+      final webHost = Uri.base.host;
+      if (webHost.isNotEmpty && webHost != '0.0.0.0') {
+        return 'http://$webHost:3000/api';
+      }
+    }
+
     var candidate = (rawBaseUrl ?? 'http://10.0.2.2:3000/api').trim();
 
     // Guard against accidental encoded/decoded leading spaces from copied env values.

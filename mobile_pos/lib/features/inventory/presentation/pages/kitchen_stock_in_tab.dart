@@ -104,6 +104,20 @@ class _KitchenStockInTabState extends ConsumerState<KitchenStockInTab> {
     }
   }
 
+  void _openEditSheet(
+      BuildContext context, KitchenStockIn entry, List<KitchenDailyRow> allIngredients) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _EditStockInSheet(
+        entry: entry,
+        allIngredients: allIngredients,
+        date: widget.date,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final stockInState = ref.watch(kitchenStockInProvider);
@@ -185,14 +199,13 @@ class _KitchenStockInTabState extends ConsumerState<KitchenStockInTab> {
                           _cell('Category', 100, borderColor, theme, isHeader: true),
                           _cell('Product Name', 150, borderColor, theme, isHeader: true),
                           _cell('Unit', 60, borderColor, theme, isHeader: true),
-                          _cell('Unit Price\n(៛)', 90, borderColor, theme, isHeader: true),
                           _cell('Qty', 60, borderColor, theme, isHeader: true),
-                          _cell('Total\n(៛)', 100, borderColor, theme, isHeader: true),
-                          _cell('Total\n(\$)', 100, borderColor, theme, isHeader: true),
-                          _cell('Remark', 120, borderColor, theme, isHeader: true),
+                          _cell('Total Price\n(៛)', 100, borderColor, theme, isHeader: true),
+                          _cell('Total Price\n(\$)', 100, borderColor, theme, isHeader: true),
                           _cell('C2S', 120, borderColor, theme, isHeader: true),
+                          _cell('Remark', 120, borderColor, theme, isHeader: true),
                           if (widget.canManage)
-                            _cell('', 50, borderColor, theme, isHeader: true),
+                            _cell('', 75, borderColor, theme, isHeader: true),
                         ],
                       ),
                     ),
@@ -205,11 +218,18 @@ class _KitchenStockInTabState extends ConsumerState<KitchenStockInTab> {
                           ? (isDark ? const Color(0xFF0F172A) : Colors.white)
                           : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC));
 
+                      final isConverted = e.c2sQuantity > 0 || e.subDistributions.any((s) => s.quantity > 0);
                       final c2sText = e.subDistributions.isNotEmpty
                           ? e.subDistributions
                               .map((s) => '${s.name}: ${_fmt(s.quantity)} ${s.unit}')
                               .join(', ')
                           : '${_fmt(e.c2sQuantity)} ${e.c2sUnit}';
+
+                      final displayC2s = !isConverted
+                          ? 'Not Converted\n(In Bulk)'
+                          : ((e.c2sDate.isNotEmpty && e.c2sDate != e.date)
+                              ? '$c2sText\n(${e.c2sDate})'
+                              : c2sText);
 
                       return Container(
                         color: rowBg,
@@ -219,11 +239,6 @@ class _KitchenStockInTabState extends ConsumerState<KitchenStockInTab> {
                             _cell(e.categoryName, 100, borderColor, theme),
                             _cell(e.productName, 150, borderColor, theme, bold: true),
                             _cell(e.stockInUnit, 60, borderColor, theme, align: TextAlign.center),
-                            _cell(
-                              e.unitPriceRiel > 0 ? _fmt(e.unitPriceRiel) : (e.unitPriceDollar > 0 ? '\$${_fmt(e.unitPriceDollar)}' : '-'),
-                              90, borderColor, theme,
-                              align: TextAlign.right,
-                            ),
                             _cell(_fmt(e.quantity), 60, borderColor, theme, align: TextAlign.center),
                             _cell(
                               e.totalPriceRiel > 0 ? _fmt(e.totalPriceRiel) : '-',
@@ -237,22 +252,35 @@ class _KitchenStockInTabState extends ConsumerState<KitchenStockInTab> {
                               align: TextAlign.right,
                               color: AppTheme.success,
                             ),
-                            _cell(e.remark.isEmpty ? '-' : e.remark, 120, borderColor, theme),
-                            _cell(c2sText, 120, borderColor, theme,
-                              color: AppTheme.primary,
+                            _cell(displayC2s, 120, borderColor, theme,
+                              color: isConverted ? AppTheme.primary : AppTheme.warning,
                             ),
+                            _cell(e.remark.isEmpty ? '-' : e.remark, 120, borderColor, theme),
                             if (widget.canManage)
                               Container(
-                                width: 50,
+                                width: 75,
                                 height: 44,
                                 decoration: BoxDecoration(
                                   border: Border(right: BorderSide(color: borderColor)),
                                 ),
-                                child: IconButton(
-                                  icon: const Icon(Icons.delete_outline_rounded, size: 16, color: AppTheme.error),
-                                  onPressed: () => _confirmDelete(e),
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    IconButton(
+                                      icon: const Icon(Icons.edit_calendar_rounded, size: 16, color: AppTheme.primary),
+                                      tooltip: 'Edit / Convert',
+                                      onPressed: () => _openEditSheet(context, e, ref.read(kitchenSheetProvider).rows),
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline_rounded, size: 16, color: AppTheme.error),
+                                      onPressed: () => _confirmDelete(e),
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(),
+                                    ),
+                                  ],
                                 ),
                               ),
                           ],
@@ -332,7 +360,30 @@ class _AddStockInSheetState extends ConsumerState<_AddStockInSheet> {
   final _priceDollarCtrl = TextEditingController(text: '0');
   final _remarkCtrl = TextEditingController();
   final _c2sQtyCtrl = TextEditingController();
+  late String _c2sDate;
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _c2sDate = widget.date;
+  }
+
+  Future<void> _selectC2sDate() async {
+    final current = DateTime.tryParse(_c2sDate) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked != null) {
+      setState(() {
+        _c2sDate =
+            '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+      });
+    }
+  }
 
   // Sub-ingredient C2S controllers: map of productId -> qty controller
   final Map<String, TextEditingController> _subC2sControllers = {};
@@ -401,15 +452,25 @@ class _AddStockInSheetState extends ConsumerState<_AddStockInSheet> {
         );
       }).where((s) => s.quantity > 0).toList();
 
+      final totalRiel = double.tryParse(_priceRielCtrl.text) ?? 0;
+      final totalDollar = double.tryParse(_priceDollarCtrl.text) ?? 0;
+      final qty = double.tryParse(_qtyCtrl.text) ?? 0;
+
+      final unitRiel = qty > 0 ? totalRiel / qty : 0.0;
+      final unitDollar = qty > 0 ? totalDollar / qty : 0.0;
+
       await ref.read(kitchenStockInProvider.notifier).createStockIn(
             kitchenProductId: _selectedProduct!.kitchenProductId,
             date: widget.date,
             stockInUnit: _unitCtrl.text.trim(),
-            quantity: double.tryParse(_qtyCtrl.text) ?? 0,
+            quantity: qty,
             c2sQuantity: double.tryParse(_c2sQtyCtrl.text) ?? 0,
             c2sUnit: _selectedProduct!.unit,
-            unitPriceRiel: double.tryParse(_priceRielCtrl.text) ?? 0,
-            unitPriceDollar: double.tryParse(_priceDollarCtrl.text) ?? 0,
+            c2sDate: _c2sDate,
+            unitPriceRiel: unitRiel,
+            unitPriceDollar: unitDollar,
+            totalPriceRiel: totalRiel,
+            totalPriceDollar: totalDollar,
             remark: _remarkCtrl.text.trim(),
             subDistributions: subDistributions,
           );
@@ -557,7 +618,7 @@ class _AddStockInSheetState extends ConsumerState<_AddStockInSheet> {
                           FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
                         ],
                         decoration: const InputDecoration(
-                          labelText: 'Unit Price (៛)',
+                          labelText: 'Total Price (៛)',
                           border: OutlineInputBorder(),
                         ),
                       ),
@@ -571,7 +632,7 @@ class _AddStockInSheetState extends ConsumerState<_AddStockInSheet> {
                           FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
                         ],
                         decoration: const InputDecoration(
-                          labelText: 'Unit Price (\$)',
+                          labelText: 'Total Price (\$)',
                           border: OutlineInputBorder(),
                         ),
                       ),
@@ -620,6 +681,48 @@ class _AddStockInSheetState extends ConsumerState<_AddStockInSheet> {
                       ),
                       const SizedBox(height: 8),
 
+                      // C2S Date Selector
+                      InkWell(
+                        onTap: _selectC2sDate,
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.calendar_today_rounded,
+                                      size: 16, color: AppTheme.primary),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'C2S Date: $_c2sDate',
+                                    style: theme.textTheme.bodyMedium
+                                        ?.copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                ],
+                              ),
+                              const Text(
+                                'Change Date',
+                                style: TextStyle(
+                                  color: AppTheme.primary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+
                       // Parent C2S
                       TextFormField(
                         controller: _c2sQtyCtrl,
@@ -634,8 +737,7 @@ class _AddStockInSheetState extends ConsumerState<_AddStockInSheet> {
                           suffixText: _selectedProduct!.unit,
                         ),
                         validator: (v) {
-                          if (v == null || v.isEmpty) return 'Required';
-                          if ((double.tryParse(v) ?? 0) <= 0) return 'Must be > 0';
+                          if (hasSubs) return null;
                           return null;
                         },
                       ),
@@ -687,6 +789,419 @@ class _AddStockInSheetState extends ConsumerState<_AddStockInSheet> {
                   ),
                 ),
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EditStockInSheet extends ConsumerStatefulWidget {
+  const _EditStockInSheet({
+    required this.entry,
+    required this.allIngredients,
+    required this.date,
+  });
+
+  final KitchenStockIn entry;
+  final List<KitchenDailyRow> allIngredients;
+  final String date;
+
+  @override
+  ConsumerState<_EditStockInSheet> createState() => _EditStockInSheetState();
+}
+
+class _EditStockInSheetState extends ConsumerState<_EditStockInSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late TextEditingController _qtyCtrl;
+  late TextEditingController _unitCtrl;
+  late TextEditingController _priceRielCtrl;
+  late TextEditingController _priceDollarCtrl;
+  late TextEditingController _remarkCtrl;
+  late TextEditingController _c2sQtyCtrl;
+  late String _c2sDate;
+  bool _saving = false;
+
+  final Map<String, TextEditingController> _subC2sControllers = {};
+
+  List<KitchenDailyRow> get _subIngredients {
+    return widget.allIngredients
+        .where((r) => r.isSubProduct && r.parentId == widget.entry.kitchenProductId)
+        .toList();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _qtyCtrl = TextEditingController(text: widget.entry.quantity.toString());
+    _unitCtrl = TextEditingController(text: widget.entry.stockInUnit);
+    _priceRielCtrl = TextEditingController(text: widget.entry.totalPriceRiel.toString());
+    _priceDollarCtrl = TextEditingController(text: widget.entry.totalPriceDollar.toString());
+    _remarkCtrl = TextEditingController(text: widget.entry.remark);
+    _c2sQtyCtrl = TextEditingController(text: widget.entry.c2sQuantity > 0 ? widget.entry.c2sQuantity.toString() : '');
+    _c2sDate = widget.entry.c2sDate.isNotEmpty ? widget.entry.c2sDate : widget.date;
+
+    for (final sub in _subIngredients) {
+      final existingSub = widget.entry.subDistributions
+          .firstWhere((s) => s.kitchenProductId == sub.kitchenProductId,
+              orElse: () => SubDistribution(kitchenProductId: '', name: '', quantity: 0, unit: ''));
+      _subC2sControllers[sub.kitchenProductId] = TextEditingController(
+        text: existingSub.quantity > 0 ? existingSub.quantity.toString() : '',
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _qtyCtrl.dispose();
+    _unitCtrl.dispose();
+    _priceRielCtrl.dispose();
+    _priceDollarCtrl.dispose();
+    _remarkCtrl.dispose();
+    _c2sQtyCtrl.dispose();
+    for (final c in _subC2sControllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _selectC2sDate() async {
+    final current = DateTime.tryParse(_c2sDate) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked != null) {
+      setState(() {
+        _c2sDate =
+            '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+      });
+    }
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _saving = true);
+    try {
+      final subs = _subIngredients;
+      final subDistributions = subs.map((sub) {
+        final qty = double.tryParse(
+                _subC2sControllers[sub.kitchenProductId]?.text ?? '') ??
+            0;
+        return SubDistribution(
+          kitchenProductId: sub.kitchenProductId,
+          name: sub.name,
+          quantity: qty,
+          unit: sub.unit,
+        );
+      }).where((s) => s.quantity > 0).toList();
+
+      final totalRiel = double.tryParse(_priceRielCtrl.text) ?? 0;
+      final totalDollar = double.tryParse(_priceDollarCtrl.text) ?? 0;
+      final qty = double.tryParse(_qtyCtrl.text) ?? 0;
+
+      await ref.read(kitchenStockInProvider.notifier).updateStockIn(
+            id: widget.entry.id,
+            quantity: qty,
+            stockInUnit: _unitCtrl.text.trim(),
+            c2sQuantity: double.tryParse(_c2sQtyCtrl.text) ?? 0,
+            c2sUnit: widget.entry.c2sUnit,
+            c2sDate: _c2sDate,
+            totalPriceRiel: totalRiel,
+            totalPriceDollar: totalDollar,
+            remark: _remarkCtrl.text.trim(),
+            subDistributions: subDistributions,
+          );
+
+      // Refresh daily sheet on both purchase date and C2S date
+      await ref.read(kitchenSheetProvider.notifier).loadSheet(widget.date);
+      if (_c2sDate != widget.date) {
+        await ref.read(kitchenSheetProvider.notifier).loadSheet(_c2sDate);
+      }
+
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppTheme.success,
+            content: Text('Stock-in updated & converted!', style: TextStyle(color: Colors.white)),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppTheme.error,
+            content: Text('Failed: $e', style: const TextStyle(color: Colors.white)),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final subs = _subIngredients;
+    final hasSubs = subs.isNotEmpty;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 8, 16, bottom + 16),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Edit / Convert Stock-In',
+                style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Update details or set C2S date to convert this stock to sale.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '${widget.entry.productName} (${widget.entry.categoryName})',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Quantity & Unit
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextFormField(
+                      controller: _qtyCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Quantity',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return 'Required';
+                        if ((double.tryParse(v) ?? 0) <= 0) return 'Must be > 0';
+                        return null;
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: TextFormField(
+                      controller: _unitCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Purchase Unit',
+                        border: OutlineInputBorder(),
+                      ),
+                      validator: (v) => v?.isEmpty == true ? 'Required' : null,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Total Prices
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _priceRielCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Total Price (៛)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _priceDollarCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Total Price (\$)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Remark
+              TextFormField(
+                controller: _remarkCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Remark (optional)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // ── C2S Conversion Section ──
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppTheme.primary.withValues(alpha: 0.08)
+                      : AppTheme.primary.withValues(alpha: 0.05),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: AppTheme.primary.withValues(alpha: 0.2),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.swap_horiz_rounded, size: 18, color: AppTheme.primary),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Convert to Stock (C2S)',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: AppTheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+
+                    // C2S Date Selector
+                    InkWell(
+                      onTap: _selectC2sDate,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: isDark ? AppTheme.darkBorder : AppTheme.lightBorder,
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                          color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.calendar_today_rounded,
+                                    size: 16, color: AppTheme.primary),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'C2S Date: $_c2sDate',
+                                  style: theme.textTheme.bodyMedium
+                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                            const Text(
+                              'Change Date',
+                              style: TextStyle(
+                                color: AppTheme.primary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Parent C2S
+                    TextFormField(
+                      controller: _c2sQtyCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                      ],
+                      decoration: InputDecoration(
+                        labelText: '${widget.entry.productName} → stock tracking (${widget.entry.c2sUnit})',
+                        hintText: 'Enter quantity to convert to sale',
+                        border: const OutlineInputBorder(),
+                        suffixText: widget.entry.c2sUnit,
+                      ),
+                    ),
+
+                    if (hasSubs) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'Sub-ingredient distribution:',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: isDark ? Colors.white70 : Colors.black54,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ...subs.map((sub) {
+                        final ctrl = _subC2sControllers[sub.kitchenProductId]!;
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: TextFormField(
+                            controller: ctrl,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            inputFormatters: [
+                              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                            ],
+                            decoration: InputDecoration(
+                              labelText: '↳ ${sub.name}',
+                              border: const OutlineInputBorder(),
+                              suffixText: sub.unit,
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              // Save Button
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: _saving ? null : _submit,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.primary,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  child: Text(_saving ? 'Updating…' : 'Update & Convert Stock'),
+                ),
+              ),
             ],
           ),
         ),

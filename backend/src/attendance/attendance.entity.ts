@@ -8,6 +8,7 @@ export enum AttendanceStatus {
   HALF_DAY = 'HALF_DAY',
   LEAVE = 'LEAVE',
   HOLIDAY = 'HOLIDAY',
+  DAY_OFF = 'DAY_OFF',
 }
 
 @Schema({ timestamps: true })
@@ -61,10 +62,10 @@ export class Attendance extends Document {
   // Existing field
   @Prop({
     required: true,
-    enum: ['present', 'absent', 'late', 'half_day'],
+    enum: ['present', 'absent', 'late', 'half_day', 'day_off'],
     default: 'present',
   })
-  status: 'present' | 'absent' | 'late' | 'half_day';
+  status: 'present' | 'absent' | 'late' | 'half_day' | 'day_off';
 
   // New field enum
   @Prop({

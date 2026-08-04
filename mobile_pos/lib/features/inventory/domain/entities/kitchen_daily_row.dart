@@ -42,6 +42,7 @@ class KitchenDailyRow {
     required this.minimumStock,
     required this.openingStock,
     required this.purchased,
+    this.c2s = 0.0,
     required this.used,
     required this.waste,
     required this.remarks,
@@ -50,7 +51,7 @@ class KitchenDailyRow {
     this.isSubProduct = false,
   });
 
-  final int? no;
+  final String? no;
   final String kitchenProductId;
   final String name;
   final String categoryName;
@@ -62,13 +63,14 @@ class KitchenDailyRow {
   // Editable daily fields
   double openingStock;
   double purchased;
+  double c2s;
   double used;
   double waste;
   String remarks;
   String? logId;
 
   // Derived (computed from mutable fields)
-  double get availableStock => openingStock + purchased;
+  double get availableStock => openingStock + purchased + c2s;
   double get closingStock {
     final result = availableStock - used - waste;
     return result < 0 ? 0 : result;
@@ -76,7 +78,7 @@ class KitchenDailyRow {
 
   factory KitchenDailyRow.fromJson(Map<String, dynamic> json) {
     return KitchenDailyRow(
-      no: (json['no'] as num?)?.toInt(),
+      no: json['no']?.toString(),
       kitchenProductId: json['kitchenProductId']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
       categoryName: json['categoryName']?.toString() ?? '',
@@ -84,6 +86,7 @@ class KitchenDailyRow {
       minimumStock: (json['minimumStock'] as num?)?.toDouble() ?? 0.0,
       openingStock: (json['openingStock'] as num?)?.toDouble() ?? 0.0,
       purchased: (json['purchased'] as num?)?.toDouble() ?? 0.0,
+      c2s: (json['c2s'] as num?)?.toDouble() ?? 0.0,
       used: (json['used'] as num?)?.toDouble() ?? 0.0,
       waste: (json['waste'] as num?)?.toDouble() ?? 0.0,
       remarks: json['remarks']?.toString() ?? '',
@@ -97,6 +100,7 @@ class KitchenDailyRow {
         'kitchenProductId': kitchenProductId,
         'openingStock': openingStock,
         'purchased': purchased,
+        'c2s': c2s,
         'used': used,
         'waste': waste,
         'remarks': remarks,

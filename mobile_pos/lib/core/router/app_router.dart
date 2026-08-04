@@ -10,6 +10,7 @@ import '../../features/auth/presentation/pages/login_screen.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/staff/presentation/pages/add_staff_screen.dart';
 import '../../features/staff/presentation/pages/staff_screen.dart';
+import '../../features/staff/presentation/pages/day_off_schedule_screen.dart';
 import '../../features/attendance/presentation/pages/attendance_screen.dart';
 import '../../features/attendance/presentation/pages/attendance_detail_screen.dart';
 import '../../features/inventory/presentation/pages/inventory_screen.dart';
@@ -18,6 +19,7 @@ import '../../features/inventory/presentation/pages/products_screen.dart';
 import '../../features/order/presentation/pages/order_screen.dart';
 import '../../features/settings/presentation/pages/settings_screen.dart';
 import '../widgets/placeholder_screen.dart';
+import '../../features/notifications/presentation/pages/notifications_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
@@ -29,7 +31,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       final isLoading = authState.isLoading;
       final isLoginRoute = state.matchedLocation == AppRoutePaths.login;
 
-      if (isLoading && authState.status == AuthStatus.initial) {
+      if (isLoading && (authState.status == AuthStatus.initial || authState.status == AuthStatus.loading) && authState.user == null) {
         return null;
       }
 
@@ -68,6 +70,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           location.startsWith(AppRoutePaths.notifications) ||
           location.startsWith(AppRoutePaths.inventory) ||
           location.startsWith(AppRoutePaths.kitchenInventory) ||
+          location.startsWith(AppRoutePaths.dayOffSchedule) ||
           location.startsWith(AppRoutePaths.orders);
           
       final isEmployeeRoute =
@@ -76,6 +79,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           location.startsWith(AppRoutePaths.payroll) ||
           location.startsWith(AppRoutePaths.notifications) ||
           location.startsWith(AppRoutePaths.settings) ||
+          location.startsWith(AppRoutePaths.dayOffSchedule) ||
           location.startsWith(AppRoutePaths.leaveManagement);
 
       if (user.role == UserRole.manager && !isManagerRoute) {
@@ -108,6 +112,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutePaths.staffList,
         builder: (context, state) => const StaffScreen(),
+      ),
+      GoRoute(
+        path: AppRoutePaths.dayOffSchedule,
+        builder: (context, state) => const DayOffScheduleScreen(),
       ),
       GoRoute(
         path: AppRoutePaths.attendance,
@@ -166,11 +174,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutePaths.notifications,
-        builder: (context, state) => const ErpPlaceholderScreen(
-          title: 'Notifications',
-          description: 'This feature will be available in a future release.',
-          icon: Icons.notifications_active_outlined,
-        ),
+        builder: (context, state) => const NotificationsScreen(),
       ),
       GoRoute(
         path: AppRoutePaths.payroll,

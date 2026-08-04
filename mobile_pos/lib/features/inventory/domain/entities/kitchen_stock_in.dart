@@ -51,6 +51,7 @@ class KitchenStockIn extends Equatable {
     required this.remark,
     required this.c2sQuantity,
     required this.c2sUnit,
+    this.c2sDate = '',
     this.subDistributions = const [],
     this.createdAt,
   });
@@ -69,14 +70,16 @@ class KitchenStockIn extends Equatable {
   final String remark;
   final double c2sQuantity;
   final String c2sUnit;
+  final String c2sDate;
   final List<SubDistribution> subDistributions;
   final DateTime? createdAt;
 
   factory KitchenStockIn.fromJson(Map<String, dynamic> json) {
+    final dateStr = json['date']?.toString() ?? '';
     return KitchenStockIn(
       id: json['id']?.toString() ?? '',
       kitchenProductId: json['kitchenProductId']?.toString() ?? '',
-      date: json['date']?.toString() ?? '',
+      date: dateStr,
       categoryName: json['categoryName']?.toString() ?? '',
       productName: json['productName']?.toString() ?? '',
       stockInUnit: json['stockInUnit']?.toString() ?? '',
@@ -88,6 +91,7 @@ class KitchenStockIn extends Equatable {
       remark: json['remark']?.toString() ?? '',
       c2sQuantity: (json['c2sQuantity'] as num?)?.toDouble() ?? 0.0,
       c2sUnit: json['c2sUnit']?.toString() ?? '',
+      c2sDate: json['c2sDate']?.toString() ?? dateStr,
       subDistributions: (json['subDistributions'] as List<dynamic>?)
               ?.map((e) => SubDistribution.fromJson(e as Map<String, dynamic>))
               .toList() ??
@@ -99,5 +103,5 @@ class KitchenStockIn extends Equatable {
   }
 
   @override
-  List<Object?> get props => [id, kitchenProductId, date, quantity];
+  List<Object?> get props => [id, kitchenProductId, date, c2sDate, quantity];
 }

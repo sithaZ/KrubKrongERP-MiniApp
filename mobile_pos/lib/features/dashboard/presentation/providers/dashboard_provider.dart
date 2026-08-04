@@ -9,12 +9,12 @@ final dashboardServiceProvider = Provider<DashboardService>((ref) {
   return DashboardService(dio);
 });
 
-final managerDashboardProvider = FutureProvider<DashboardSummary>((ref) async {
+final managerDashboardProvider = FutureProvider.autoDispose<DashboardSummary>((ref) async {
   final service = ref.watch(dashboardServiceProvider);
   return service.getManagerDashboardSummary();
 });
 
-final staffDashboardProvider = FutureProvider<StaffDashboardSummary>((ref) async {
+final staffDashboardProvider = FutureProvider.autoDispose<StaffDashboardSummary>((ref) async {
   final service = ref.watch(dashboardServiceProvider);
   final user = ref.watch(currentUserProvider);
 

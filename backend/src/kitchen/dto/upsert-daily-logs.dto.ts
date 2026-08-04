@@ -21,6 +21,10 @@ export class DailyLogEntryDto {
   @Min(0)
   purchased: number;
 
+  @IsOptional()
+  @IsNumber()
+  c2s?: number;
+
   @IsNumber()
   @Min(0)
   used: number;

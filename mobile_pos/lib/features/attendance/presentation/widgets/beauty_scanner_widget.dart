@@ -79,27 +79,23 @@ class _BeautyScannerWidgetState extends ConsumerState<BeautyScannerWidget>
       ref.invalidate(employeeAttendanceHistoryProvider(authState.user!.id));
       ref.invalidate(attendanceRecordsProvider);
 
+      if (mounted) {
+        ModernAlert.show(
+          context,
+          title: context.tr('Success!'),
+          message: context.tr('You have clocked in successfully.'),
+          icon: Icons.check_circle_outline,
+          iconColor: Colors.green,
+        );
+      }
+
       if (widget.onScanSuccess != null) {
         widget.onScanSuccess!(code);
-      } else {
-        if (mounted) {
-          ModernAlert.show(
-            context,
-            title: context.tr('Success!'),
-            message: context.tr('You have clocked in successfully.'),
-            icon: Icons.check_circle_outline,
-            iconColor: Colors.green,
-          );
-        }
-        widget.onClose();
       }
-    } catch (e) {
-      // Re-enable scanning on failure
-      setState(() {
-        _isLoading = false;
-        _hasScanned = false;
-      });
 
+      // Always close scanner overlay after clock-in
+      widget.onClose();
+    } catch (e) {
       final displayMessage = e is Failure ? e.message : e.toString();
       if (mounted) {
         ModernAlert.show(
@@ -109,6 +105,13 @@ class _BeautyScannerWidgetState extends ConsumerState<BeautyScannerWidget>
           icon: Icons.error_outline,
           iconColor: Colors.red,
         );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _hasScanned = false;
+        });
       }
     }
   }

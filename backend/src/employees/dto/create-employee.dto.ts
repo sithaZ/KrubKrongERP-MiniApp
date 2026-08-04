@@ -1,4 +1,5 @@
 import {
+  IsArray,
   IsBoolean,
   IsDateString,
   IsEmail,
@@ -59,5 +60,19 @@ export class CreateEmployeeDto {
   @IsOptional()
   @IsMongoId()
   shiftId?: string;
+
+  @IsOptional()
+  @IsString()
+  customStartTime?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  daysOff?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  specificDatesOff?: string[];
 }
 

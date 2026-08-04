@@ -21,7 +21,7 @@ final staffRepositoryProvider = Provider<StaffRepository>((ref) {
 });
 
 /// Employees list provider
-final employeesProvider = FutureProvider<List<Employee>>((ref) async {
+final employeesProvider = FutureProvider.autoDispose<List<Employee>>((ref) async {
   final repository = ref.watch(staffRepositoryProvider);
   final result = await repository.getEmployees();
   
