@@ -143,3 +143,36 @@ class SharedPreferencesServiceImpl implements SharedPreferencesService {
     }
   }
 }
+
+/// Web-safe fallback for SecureStorageService using SharedPreferences.
+/// flutter_secure_storage requires HTTPS (Web Crypto API) which is not
+/// available when serving over HTTP.
+class WebSecureStorageFallback implements SecureStorageService {
+  WebSecureStorageFallback(this._prefs);
+
+  final SharedPreferences _prefs;
+  static const _prefix = 'secure_';
+
+  @override
+  Future<void> write(String key, String value) async {
+    await _prefs.setString('$_prefix$key', value);
+  }
+
+  @override
+  Future<String?> read(String key) async {
+    return _prefs.getString('$_prefix$key');
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    await _prefs.remove('$_prefix$key');
+  }
+
+  @override
+  Future<void> deleteAll() async {
+    final keys = _prefs.getKeys().where((k) => k.startsWith(_prefix)).toList();
+    for (final key in keys) {
+      await _prefs.remove(key);
+    }
+  }
+}

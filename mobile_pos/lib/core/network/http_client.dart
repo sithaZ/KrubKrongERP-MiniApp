@@ -75,8 +75,10 @@ class HttpClientConfig {
   String _sanitizeBaseUrl(String? rawBaseUrl) {
     if (kIsWeb) {
       final webHost = Uri.base.host;
+      final webPort = Uri.base.port;
       if (webHost.isNotEmpty && webHost != '0.0.0.0') {
-        return 'http://$webHost:3000/api';
+        // Use the same host:port the browser loaded from (NestJS serves both web + API)
+        return 'http://$webHost:$webPort/api';
       }
     }
 

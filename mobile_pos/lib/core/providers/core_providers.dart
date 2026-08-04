@@ -11,7 +11,13 @@ import '../storage/storage_service.dart';
 // ==================== Core Services ====================
 
 /// Secure storage provider
+/// On web, FlutterSecureStorage requires HTTPS (Web Crypto API).
+/// Since we serve over HTTP, fall back to SharedPreferences on web.
 final secureStorageProvider = Provider<SecureStorageService>((ref) {
+  if (kIsWeb) {
+    final prefs = ref.watch(sharedPreferencesInstanceProvider);
+    return WebSecureStorageFallback(prefs);
+  }
   return SecureStorageServiceImpl(const FlutterSecureStorage());
 });
 
@@ -51,3 +57,4 @@ final httpClientProvider = Provider<HttpClientConfig>((ref) {
 final httpClientInstanceProvider = Provider<Dio>((ref) {
   return ref.watch(httpClientProvider).client;
 });
+
