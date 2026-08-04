@@ -157,19 +157,30 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
 
     if (e is DioException) {
       final status = e.response?.statusCode;
+      final data = e.response?.data;
+
+      String parseMsg(dynamic raw, String fallback) {
+        if (raw == null) return fallback;
+        if (raw is String) return raw;
+        if (raw is List) return raw.map((item) => item.toString()).join('\n');
+        return raw.toString();
+      }
+
+      final rawMsg = data is Map ? data['message'] : null;
+
       if (status == 401) {
-        throw app_errors.AuthException('Invalid email or password');
+        throw app_errors.AuthException(
+          parseMsg(rawMsg, 'Invalid email or password'),
+        );
       }
       if (status == 400) {
-        final errors = e.response?.data['errors'] as Map<String, dynamic>?;
         throw app_errors.ValidationException(
-          e.response?.data['message']?.toString() ?? 'Validation error',
-          errors?.cast<String, String>(),
+          parseMsg(rawMsg, 'Validation error'),
         );
       }
       if (status == 404) {
         throw app_errors.ServerException(
-          e.response?.data['message']?.toString() ?? 'Not found',
+          parseMsg(rawMsg, 'Not found'),
         );
       }
       if (e.type == DioExceptionType.connectionTimeout ||

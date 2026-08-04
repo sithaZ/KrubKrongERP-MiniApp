@@ -33,8 +33,15 @@ async function bootstrap() {
   });
 
   // Serve Flutter web build as static files
-  const webBuildPath = path.join(__dirname, '..', '..', 'mobile_pos', 'build', 'web');
-  if (fs.existsSync(webBuildPath)) {
+  const possibleWebPaths = [
+    path.join(process.cwd(), 'public'),
+    path.join(__dirname, '..', 'public'),
+    path.join(__dirname, '..', '..', 'mobile_pos', 'build', 'web'),
+  ];
+  
+  const webBuildPath = possibleWebPaths.find(p => fs.existsSync(p));
+
+  if (webBuildPath) {
     app.use(express.static(webBuildPath));
 
     // Fallback: serve index.html for any non-API route (SPA routing)
@@ -49,7 +56,7 @@ async function bootstrap() {
     });
     console.log(`Serving Flutter web from: ${webBuildPath}`);
   } else {
-    console.log(`Flutter web build not found at: ${webBuildPath} (skipping static file serving)`);
+    console.log(`Flutter web build not found (skipping static file serving)`);
   }
   
   await app.listen(port, '0.0.0.0');
